@@ -57,12 +57,20 @@ const TIER_SHORT: Record<number, string> = { 1: "Tier 1 · primary source", 2: "
 export async function reliabilityTable() {
   try {
     const { tierOf } = await import("./reliability");
-    const rows = await q<any>(`SELECT n.source_key, (array_agg(n.url ORDER BY n.fetched_at DESC))[1] AS url, count(*)::int AS items,
-        (SELECT count(*)::int FROM signals s JOIN news_items n2 ON n2.id = s.news_id WHERE n2.source_key = n.source_key) AS signals,
-        (SELECT count(*)::int FROM trades t WHERE t.source_key = n.source_key AND t.status <> 'failed') AS trades
-      FROM news_items n GROUP BY n.source_key ORDER BY items DESC`);
-    return rows.map((r: any) => { const t = tierOf(r.source_key, r.url); return { ...r, tier: t.tier, tierLabel: TIER_SHORT[t.tier] }; })
-      .sort((a: any, b: any) => (a.tier === 0 ? 9 : a.tier) - (b.tier === 0 ? 9 : b.tier) || b.items - a.items);
+    // One row per real publisher (the host the link points to), because the label an item carries can hide where it came from.
+    const rows = await q<any>(`SELECT n.source_key, n.url,
+        (SELECT count(*)::int FROM signals s WHERE s.news_id = n.id) AS signals,
+        (SELECT count(*)::int FROM trades t JOIN signals s ON s.id = t.signal_id WHERE s.news_id = n.id AND t.status <> 'failed') AS trades
+      FROM news_items n WHERE n.kind = 'news'`);
+    const by = new Map<string, any>();
+    for (const r of rows) {
+      const t = tierOf(r.source_key, r.url);
+      const name = String(r.source_key).startsWith("news:") ? (t.host || String(r.source_key).slice(5)) : r.source_key;
+      const cur = by.get(name) ?? { source_key: name, tier: t.tier, tierLabel: TIER_SHORT[t.tier], items: 0, signals: 0, trades: 0 };
+      cur.items++; cur.signals += r.signals; cur.trades += r.trades;
+      by.set(name, cur);
+    }
+    return [...by.values()].sort((a, b) => (a.tier === 0 ? 9 : a.tier) - (b.tier === 0 ? 9 : b.tier) || b.items - a.items);
   } catch { return [] as any[]; }
 }
 export async function sourcesTable() { return q<any>("SELECT * FROM sources ORDER BY n DESC, key"); }

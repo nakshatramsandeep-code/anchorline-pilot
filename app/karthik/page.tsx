@@ -90,7 +90,7 @@ export default async function Karthik() {
         <Pane title="Source reliability (reliable outlets only)">
           <PagedTable head={<tr><th>Publisher</th><th>Reliability</th><th className="num">Items</th><th className="num">Signals</th><th className="num">Trades</th></tr>}>
             {rel.length === 0 && <tr><td colSpan={5} className="muted">No news captured yet.</td></tr>}
-            {rel.map((r: any) => (<tr key={r.source_key}><td className="mono">{String(r.source_key).replace(/^news:/, "")}</td><td>{r.tierLabel}</td><td className="num">{r.items}</td><td className="num">{r.signals}</td><td className="num">{r.trades}</td></tr>))}
+            {rel.map((r: any) => (<tr key={r.source_key}><td className="mono">{r.source_key}</td><td>{r.tierLabel}</td><td className="num">{r.items}</td><td className="num">{r.signals}</td><td className="num">{r.trades}</td></tr>))}
           </PagedTable>
         </Pane>
         <Pane title="Automatic rule tuning">
