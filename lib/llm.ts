@@ -37,9 +37,24 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
   let thinking = true;
   let lastErr: any;
   for (let i = 0; i < 4; i++) {
-    const res = await fetch(urlFor(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(mkBody(thinking)), cache: "no-store" });
-    const text = await res.text();
-    if (res.status === 400 && thinking && /think/i.test(text)) { thinking = false; continue; }
+    let res: Response, text: string;
+    try {
+      res = await fetch(urlFor(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(mkBody(thinking)), cache: "no-store", signal: AbortSignal.timeout(60000) });
+      text = await res.text();
+    } catch (e: any) {
+      // Network failure or timeout: try the next model, then back off.
+      lastErr = new Error(`Gemini request failed: ${e?.message ?? e}`);
+      if (mi < order.length - 1) { mi++; m = order[mi]; thinking = true; i--; continue; }
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      continue;
+    }
+    if (res.status === 400) {
+      // Some models reject the "no thinking" setting; retry once without it, then move to the next model.
+      if (thinking) { thinking = false; continue; }
+      lastErr = new Error(`Gemini 400 on ${m}: ${text.slice(0, 160)}`);
+      if (mi < order.length - 1) { mi++; m = order[mi]; thinking = true; i--; continue; }
+      throw lastErr;
+    }
     if ((res.status === 404 || /no longer available|not found|not supported/i.test(text)) && !res.ok && mi < order.length - 1) { mi++; m = order[mi]; lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 160)}`); i--; continue; }
     if (res.status === 429 || res.status >= 500) {
       lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`);
