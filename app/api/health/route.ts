@@ -40,6 +40,17 @@ export async function GET(req: NextRequest) {
     const used = await q<any>("SELECT model FROM llm_calls ORDER BY id DESC LIMIT 1");
     return `ok (model ${used[0]?.model}) -> ${JSON.stringify(r)}`;
   });
+  // TEMPORARY: ?receiving=on turns on inbound email for the sending domain. Removed again right after use.
+  if (req.nextUrl.searchParams.get("receiving") === "on") {
+    await step("enable_receiving", async () => {
+      const H = { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" };
+      const list: any = await (await fetch("https://api.resend.com/domains", { headers: H })).json();
+      const dom = (list.data ?? []).find((d: any) => d.name === "ai.sandeepnakshatram.in");
+      if (!dom) return "domain not found";
+      const r = await fetch(`https://api.resend.com/domains/${dom.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ capabilities: { receiving: "enabled" } }) });
+      return `PATCH ${r.status} ${(await r.text()).slice(0, 200)}`;
+    });
+  }
   await step("resend_domains", async () => {
     const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
     const j = await r.json();
