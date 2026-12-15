@@ -33,7 +33,14 @@ export async function GET(req: NextRequest) {
   await step("resend_domains", async () => {
     const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
     const j = await r.json();
-    return r.ok ? (j.data ?? []).map((d: any) => `${d.name}:${d.status}`) : `HTTP ${r.status}`;
+    if (!r.ok) return `HTTP ${r.status}`;
+    const out: string[] = [];
+    for (const d of j.data ?? []) {
+      const full: any = await (await fetch(`https://api.resend.com/domains/${d.id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } })).json().catch(() => ({}));
+      out.push(`${d.name}:${d.status} capabilities=${JSON.stringify(full.capabilities ?? d.capabilities ?? null)}`);
+      for (const rec of full.records ?? []) out.push(`   ${rec.record ?? ""} ${rec.type} ${rec.name} -> ${String(rec.value).slice(0, 60)} [${rec.status}]`);
+    }
+    return out;
   });
   await step("resend_inbound_list", async () => {
     const r = await fetch("https://api.resend.com/emails/receiving?limit=1", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
