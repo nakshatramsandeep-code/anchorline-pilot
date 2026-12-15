@@ -40,6 +40,17 @@ export async function GET(req: NextRequest) {
     const used = await q<any>("SELECT model FROM llm_calls ORDER BY id DESC LIMIT 1");
     return `ok (model ${used[0]?.model}) -> ${JSON.stringify(r)}`;
   });
+  // ?verify=1 asks Resend to re-check the sending domain's DNS records now.
+  if (req.nextUrl.searchParams.get("verify") === "1") {
+    await step("verify_domain", async () => {
+      const H = { Authorization: `Bearer ${process.env.RESEND_API_KEY}` };
+      const list: any = await (await fetch("https://api.resend.com/domains", { headers: H })).json();
+      const dom = (list.data ?? []).find((d: any) => d.name === "ai.sandeepnakshatram.in");
+      if (!dom) return "domain not found";
+      const r = await fetch(`https://api.resend.com/domains/${dom.id}/verify`, { method: "POST", headers: H });
+      return `verify ${r.status}`;
+    });
+  }
   await step("resend_domains", async () => {
     const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
     const j = await r.json();
@@ -76,8 +87,10 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("inbound_test") === "1") {
     await step("inbound_test", async () => {
       const { inboundAddress } = await import("@/lib/email");
-      const to = inboundAddress();
-      if (!to) return "INBOUND_ADDRESS is not set";
+      const want = (req.nextUrl.searchParams.get("to") || "").trim().toLowerCase();
+      // Only the system's own two addresses may be targeted.
+      const to = /@(ai\.sandeepnakshatram\.in|elkegza\.resend\.app)$/.test(want) ? want : inboundAddress();
+      if (!to) return "no inbound address to test";
       const id = await sendEmail({ to, subject: "Inbound self-test " + new Date().toISOString().slice(11, 19), text: "Self-test from the Anchorline system. No action needed.", html: "<p>Self-test from the Anchorline system. No action needed.</p>" });
       return `sent to ${to} id=${id}`;
     });
