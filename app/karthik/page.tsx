@@ -71,11 +71,11 @@ export default async function Karthik() {
             </tbody>
           </table></div>
         </Pane>
-        <Pane title="News source trust (learned)">
+        <Pane title="News source trust (learned from live and closed trades)">
           <div className="tw"><table>
             <thead><tr><th>Source</th><th className="num">Trust</th><th className="num">W</th><th className="num">L</th><th className="num">N</th></tr></thead>
             <tbody>
-              {src.length === 0 && <tr><td colSpan={5} className="muted">Sources appear after the first trades.</td></tr>}
+              {src.length === 0 && <tr><td colSpan={5} className="muted">Sources appear once a trade has been open for an hour.</td></tr>}
               {src.map((s: any) => (<tr key={s.key}><td className="mono">{s.key}</td><td className="num">{((s.alpha / (s.alpha + s.beta)) * 100).toFixed(0)}%</td><td className="num">{s.wins}</td><td className="num">{s.losses}</td><td className="num">{s.n}</td></tr>))}
             </tbody>
           </table></div>

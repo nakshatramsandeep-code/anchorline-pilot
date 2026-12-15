@@ -32,14 +32,34 @@ export async function getSource(key: string) {
   return { ...s, trust: s.alpha / (s.alpha + s.beta) } as { key: string; alpha: number; beta: number; n: number; trust: number };
 }
 
-async function learn(t: any, retPct: number) {
+// ---------- learning loop ----------
+// A source is judged by how its trades are doing right now, not only after they close. Each trade contributes one unit of
+// evidence to its source: 1 = a full win (up by its stop distance or more), 0 = a full loss, 0.5 = flat. While the trade is
+// open the evidence is refreshed from the live price (the source's score moves by the CHANGE, so nothing is counted twice);
+// at the close the final result settles it.
+const evidence = (retPct: number, stopPct: number) => Math.min(1, Math.max(0, 0.5 + retPct / (2 * Math.max(stopPct, 0.5))));
+export const LEARN_AFTER_MIN = 60;   // ignore the first hour: early price noise says nothing about a source
+
+async function learnTrade(t: any, retPct: number, final: boolean) {
   if (!t.source_key) return;
   await getSource(t.source_key);
-  const win = retPct > 0.2, loss = retPct < -0.2;
+  const s = evidence(retPct, Number(t.stop_pct ?? 2.5));
+  const prev = t.learn_s == null ? null : Number(t.learn_s);
+  const d = prev == null ? s : s - prev;
+  if (prev != null && !final && Math.abs(d) < 0.01) return;   // no meaningful change
+  const win = final && retPct > 0.2 ? 1 : 0, loss = final && retPct < -0.2 ? 1 : 0;
   await q(
-    `UPDATE sources SET alpha = alpha + $2, beta = beta + $3, n = n + 1, wins = wins + $4, losses = losses + $5, updated_at = now() WHERE key = $1`,
-    [t.source_key, win ? 1 : loss ? 0 : 0.5, loss ? 1 : win ? 0 : 0.5, win ? 1 : 0, loss ? 1 : 0],
+    `UPDATE sources SET alpha = alpha + $2, beta = beta + $3, n = n + $4, wins = wins + $5, losses = losses + $6, updated_at = now() WHERE key = $1`,
+    [t.source_key, d, prev == null ? 1 - s : -d, prev == null ? 1 : 0, win, loss],
   );
+  await q("UPDATE trades SET learn_s=$2 WHERE id=$1", [t.id, s]);
+}
+const learn = (t: any, retPct: number) => learnTrade(t, retPct, true);
+
+async function learnLive(t: any, pos: A.Position | undefined) {
+  if (!pos || !t.entry_price || !t.opened_at) return;
+  if (Date.now() - new Date(t.opened_at).getTime() < LEARN_AFTER_MIN * 60e3) return;
+  await learnTrade(t, (Number(pos.current_price) / Number(t.entry_price) - 1) * 100, false);
 }
 
 // ---------- helpers ----------
@@ -73,6 +93,7 @@ export async function monitor(ctx: Ctx) {
         if (await reconcileBracket(t, ctx)) { out.closed++; continue; }   // the broker's stop or target already closed it
         await manageTrail(t, pos0, ctx);                                  // track the high and ratchet the stop up
         const fresh = (await q<any>("SELECT * FROM trades WHERE id=$1", [t.id]))[0] ?? t;
+        await learnLive(fresh, pos0).catch((e) => log("warn", `learn ${t.ticker}: ${e.message}`));
         const reason = await exitReason(fresh, ctx, posMap.get(t.ticker), liquidate);
         if (reason === "__missing__") {
           await q("UPDATE trades SET status='closed', closed_at=now(), exit_reason='position no longer in account' WHERE id=$1", [t.id]);
