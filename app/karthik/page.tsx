@@ -62,7 +62,7 @@ export default async function Karthik() {
       </Pane>
 
       <div className="split even">
-        <Pane title="Decisions log (why the system said no)">
+        <Pane title="Decisions log (entries, rejections and stop changes)">
           <div className="tw"><table>
             <thead><tr><th>When</th><th>Stock</th><th>Outcome</th><th>Reason</th></tr></thead>
             <tbody>

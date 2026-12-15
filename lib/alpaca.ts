@@ -33,13 +33,22 @@ export const getClock = () => call<{ is_open: boolean; next_open: string; next_c
 export const getCalendar = (start: string, end: string) => call<{ date: string; open: string; close: string }[]>(`${base()}/v2/calendar?start=${start}&end=${end}`);
 export type Position = { symbol: string; qty: string; avg_entry_price: string; current_price: string; market_value: string; unrealized_pl: string };
 export const getPositions = () => call<Position[]>(`${base()}/v2/positions`);
-export type Order = { id: string; client_order_id: string; symbol: string; side: string; status: string; qty: string; filled_qty: string; filled_avg_price: string | null; filled_at: string | null; submitted_at: string };
+export type Order = { id: string; client_order_id: string; symbol: string; side: string; status: string; qty: string; filled_qty: string; filled_avg_price: string | null; filled_at: string | null; submitted_at: string; type?: string; order_class?: string; stop_price?: string | null; limit_price?: string | null; legs?: Order[] | null };
 export const getOrder = (id: string) => call<Order>(`${base()}/v2/orders/${id}`);
 export const getOrders = (status = "open", limit = 100) => call<Order[]>(`${base()}/v2/orders?status=${status}&limit=${limit}&direction=desc`);
 export const cancelOrder = (id: string) => call<void>(`${base()}/v2/orders/${id}`, { method: "DELETE" }, true).catch(() => undefined);
 export async function submitOrder(o: { symbol: string; qty: number; side: "buy" | "sell"; client_order_id: string }): Promise<Order> {
   return call<Order>(`${base()}/v2/orders`, { method: "POST", body: JSON.stringify({ ...o, qty: String(o.qty), type: "market", time_in_force: "day" }) });
 }
+export const getOrderNested = (id: string) => call<Order>(`${base()}/v2/orders/${id}?nested=true`);
+// Market buy with a protective stop and a take-profit attached at the broker (OCO: when one fills the other is cancelled). Whole shares only.
+export async function submitBracket(o: { symbol: string; qty: number; client_order_id: string; stop_price: number; limit_price: number }): Promise<Order> {
+  return call<Order>(`${base()}/v2/orders`, { method: "POST", body: JSON.stringify({
+    symbol: o.symbol, qty: String(o.qty), side: "buy", type: "market", time_in_force: "gtc", order_class: "bracket", client_order_id: o.client_order_id,
+    take_profit: { limit_price: o.limit_price.toFixed(2) }, stop_loss: { stop_price: o.stop_price.toFixed(2) },
+  }) });
+}
+export const replaceOrder = (id: string, body: { stop_price?: string; limit_price?: string }) => call<Order>(`${base()}/v2/orders/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export const getOrderByClientId = (cid: string) => call<Order>(`${base()}/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(cid)}`);
 
 export type Snapshot = { latestTrade?: { p: number }; latestQuote?: { ap: number; bp: number }; dailyBar?: { o: number; c: number; v: number }; prevDailyBar?: { c: number } };

@@ -10,6 +10,10 @@ export type Config = {
   force_close_after_days: number;// start forcing exits after this many trading days (buffer before the deadline)
   stop_loss_pct: number;
   take_profit_pct: number;
+  atr_stop_mult: number;         // stop distance = this x the stock's daily ATR% (limited by stop_loss_pct, the ceiling)
+  atr_target_mult: number;       // target distance = this x ATR% (limited by take_profit_pct, the ceiling)
+  risk_per_trade_pct: number;    // max loss if the stop is hit, % of portfolio
+  trail_after_r: number;         // move the stop to breakeven after a gain of this many stop-distances
   min_confidence: number;
   min_materiality: number;
   max_prior_move_pct: number;    // skip if the stock already moved this much today (news likely priced in)
@@ -28,8 +32,12 @@ export const DEFAULT_CONFIG: Config = {
   max_gross_exposure_pct: 90,
   max_hold_days: 3,
   force_close_after_days: 2,
-  stop_loss_pct: 2.5,
-  take_profit_pct: 3.5,
+  stop_loss_pct: 3,
+  take_profit_pct: 6,
+  atr_stop_mult: 1.5,
+  atr_target_mult: 2.5,
+  risk_per_trade_pct: 0.3,
+  trail_after_r: 1,
   min_confidence: 0.6,
   min_materiality: 5,
   max_prior_move_pct: 4,
@@ -129,7 +137,8 @@ export function describeConfig(c: Config): string[] {
   return [
     `Max position: ${c.max_position_pct}% of portfolio (normal entry up to ${c.target_position_pct}%)`,
     `Max holding: ${c.max_hold_days} trading days (forced exits from day ${c.force_close_after_days})`,
-    `Stop loss ${c.stop_loss_pct}% / take profit ${c.take_profit_pct}%`,
+    `Stop loss ${c.atr_stop_mult}x the stock's daily volatility (ATR), at most ${c.stop_loss_pct}%; take profit ${c.atr_target_mult}x ATR, at most ${c.take_profit_pct}%`,
+    `Stop moves to breakeven after a gain of ${c.trail_after_r}x the stop distance, then trails the high; risk per trade at most ${c.risk_per_trade_pct}% of portfolio; protective orders are placed at the broker`,
     `Min confidence ${c.min_confidence}, max ${c.max_new_trades_per_day} new trades/day, max ${c.max_open_positions} open positions`,
     `Cash buffer ${c.cash_buffer_pct}%`,
     c.trading_paused ? "New entries: PAUSED" : "New entries: active",

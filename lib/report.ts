@@ -52,6 +52,7 @@ export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subje
   for (const t of opened) {
     L.push(`BOUGHT ${t.qty ?? "?"} ${t.ticker}${t.entry_price ? ` @ ${money(t.entry_price)}` : ""} (${t.status})`);
     L.push(`   Why: ${t.reason}`);
+    if (t.stop_price) L.push(`   Protection: stop ${money(t.stop_price)} (-${t.stop_pct}%), target ${money(t.target_price)} (+${t.target_pct}%)${t.atr_pct ? `, daily volatility ${Number(t.atr_pct).toFixed(1)}%` : ""}; ${t.bracket ? "orders placed at the broker" : "watched by the system"}`);
     L.push(`   News: ${t.headline}`);
     L.push(`   Source: ${t.source_url}   [source trust at entry ${(t.trust_at_entry * 100).toFixed(0)}%, signal confidence ${(t.confidence * 100).toFixed(0)}%]`);
   }

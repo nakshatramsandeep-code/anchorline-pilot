@@ -4,6 +4,10 @@ import { Config } from "./config";
 import { checkUrl } from "./news";
 import { sectorOf, inUniverse } from "./universe";
 import { etParts, hm } from "./time";
+import { getTA, levels, TA } from "./ta";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const PILOT_START = process.env.PILOT_START || "2026-12-14";
 export const PILOT_END = process.env.PILOT_END || "2026-12-18";
@@ -65,10 +69,14 @@ export async function monitor(ctx: Ctx) {
       if (t.status === "entering") { await settleEntry(t, ctx); out.settled++; }
       else if (t.status === "exiting") { if (await settleExit(t)) out.closed++; }
       else if (t.status === "open") {
-        const reason = await exitReason(t, ctx, posMap.get(t.ticker), liquidate);
+        const pos0 = posMap.get(t.ticker);
+        if (await reconcileBracket(t, ctx)) { out.closed++; continue; }   // the broker's stop or target already closed it
+        await manageTrail(t, pos0, ctx);                                  // track the high and ratchet the stop up
+        const fresh = (await q<any>("SELECT * FROM trades WHERE id=$1", [t.id]))[0] ?? t;
+        const reason = await exitReason(fresh, ctx, posMap.get(t.ticker), liquidate);
         if (reason === "__missing__") {
           await q("UPDATE trades SET status='closed', closed_at=now(), exit_reason='position no longer in account' WHERE id=$1", [t.id]);
-        } else if (reason && ctx.clock.is_open) { if (await requestExit(t, reason, posMap.get(t.ticker))) out.exits_requested++; }
+        } else if (reason && ctx.clock.is_open) { if (await requestExit(fresh, reason, posMap.get(t.ticker))) out.exits_requested++; }
       }
     } catch (e: any) { await log("error", `monitor trade ${t.id} ${t.ticker}: ${e.message}`); }
   }
@@ -99,6 +107,61 @@ async function settleEntry(t: any, ctx: Ctx) {
   }
 }
 
+// Protective orders live at the broker (bracket: stop-loss + take-profit, one cancels the other). If one filled, record the close here.
+async function reconcileBracket(t: any, ctx: Ctx): Promise<boolean> {
+  if (!t.bracket || !t.entry_order_id) return false;
+  let parent: A.Order;
+  try { parent = await A.getOrderNested(t.entry_order_id); } catch { return false; }
+  const legs = parent.legs ?? [];
+  const stopLeg = legs.find((l) => /stop/.test(l.type ?? ""));
+  const tpLeg = legs.find((l) => l.type === "limit");
+  if ((stopLeg && stopLeg.id !== t.stop_leg_id) || (tpLeg && tpLeg.id !== t.tp_leg_id)) {
+    await q("UPDATE trades SET stop_leg_id=$2, tp_leg_id=$3 WHERE id=$1", [t.id, stopLeg?.id ?? t.stop_leg_id, tpLeg?.id ?? t.tp_leg_id]);
+    t.stop_leg_id = stopLeg?.id ?? t.stop_leg_id;
+  }
+  for (const [leg, kind] of [[stopLeg, "stop"], [tpLeg, "target"]] as const) {
+    if (leg?.status !== "filled") continue;
+    const px = Number(leg.filled_avg_price);
+    const entry = Number(t.entry_price);
+    const ret = (px / entry - 1) * 100, pnl = (px - entry) * t.qty;
+    const reason = kind === "target" ? `take profit hit at $${px.toFixed(2)} (broker order, ${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%)`
+      : px >= entry ? `trailing stop hit at $${px.toFixed(2)} (broker order, gain protected: ${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%)`
+      : `stop loss hit at $${px.toFixed(2)} (broker order, ${ret.toFixed(2)}%)`;
+    await q("UPDATE trades SET status='closed', exit_price=$2, closed_at=$3, pnl=$4, ret_pct=$5, exit_reason=$6, exit_order_id=$7 WHERE id=$1 AND status='open'",
+      [t.id, px, leg.filled_at ?? new Date().toISOString(), pnl, ret, reason.slice(0, 300), leg.id]);
+    await learn(t, ret);
+    return true;
+  }
+  if (legs.length && legs.every((l) => ["canceled", "expired", "rejected"].includes(l.status))) {
+    await q("UPDATE trades SET bracket=false WHERE id=$1", [t.id]);
+    await log("warn", `trade ${t.id} ${t.ticker}: broker protective orders are gone; software stops take over`);
+    t.bracket = false;
+  }
+  return false;
+}
+
+// Stop management: breakeven after a gain of trail_after_r x the stop distance, then a trailing stop that only ever moves up.
+async function manageTrail(t: any, pos: A.Position | undefined, ctx: Ctx) {
+  if (!pos || !t.entry_price) return;
+  const price = Number(pos.current_price), entry = Number(t.entry_price);
+  const hwm = Math.max(Number(t.hwm_price ?? entry), price);
+  if (hwm > Number(t.hwm_price ?? 0)) await q("UPDATE trades SET hwm_price=$2 WHERE id=$1", [t.id, hwm]);
+  const stopPct = Number(t.stop_pct ?? ctx.cfg.stop_loss_pct);
+  const stop = Number(t.stop_price ?? entry * (1 - stopPct / 100));
+  const gain = (hwm / entry - 1) * 100;
+  let next = stop;
+  if (gain >= ctx.cfg.trail_after_r * stopPct) next = Math.max(next, entry * 1.001);
+  if (gain >= 1.5 * ctx.cfg.trail_after_r * stopPct) next = Math.max(next, hwm * (1 - stopPct / 100));
+  next = round2(next);
+  if (next < stop * 1.001 || next >= price * 0.999) return;      // only raise it, and keep it below the market
+  if (t.bracket && t.stop_leg_id) {
+    try { await A.replaceOrder(t.stop_leg_id, { stop_price: next.toFixed(2) }); }
+    catch (e: any) { await log("warn", `trail ${t.ticker}: could not move the broker stop: ${e.message}`); return; }
+  }
+  await q("UPDATE trades SET stop_price=$2, hwm_price=$3 WHERE id=$1", [t.id, next, hwm]);
+  await q("INSERT INTO decisions(ticker, outcome, reason) VALUES ($1,'managed',$2)", [t.ticker, `Stop raised to $${next.toFixed(2)} (from $${stop.toFixed(2)}): price reached $${hwm.toFixed(2)}, ${gain.toFixed(1)}% above entry. ${t.bracket ? "Broker order updated." : "Software stop."}`]);
+}
+
 async function exitReason(t: any, ctx: Ctx, pos: A.Position | undefined, liquidate: boolean): Promise<string | null> {
   if (!pos) return "__missing__";
   if (t.exit_requested_at && t.exit_reason) return t.exit_reason; // retry a previously requested exit
@@ -110,8 +173,15 @@ async function exitReason(t: any, ctx: Ctx, pos: A.Position | undefined, liquida
   if (ctx.etDate > PILOT_END) return "pilot window over";
   if (ctx.etDate === PILOT_END && ctx.etMin >= hm(15, 15)) return "pilot ends today: flatten before the close";
   if (held >= cfg.max_hold_days) return `deadline: ${held} trading days held (limit ${cfg.max_hold_days})`;
-  if (ret <= -cfg.stop_loss_pct) return `stop loss hit (${ret.toFixed(2)}% vs -${cfg.stop_loss_pct}%)`;
-  if (ret >= cfg.take_profit_pct) return `take profit hit (${ret.toFixed(2)}% vs +${cfg.take_profit_pct}%)`;
+  const stopPx = t.stop_price ? Number(t.stop_price) : entry * (1 - cfg.stop_loss_pct / 100);
+  const tgtPx = t.target_price ? Number(t.target_price) : entry * (1 + cfg.take_profit_pct / 100);
+  if (!t.bracket) {
+    // No broker-side orders for this trade: the software watches the levels.
+    if (price <= stopPx) return `${stopPx >= entry ? "trailing stop" : "stop loss"} hit ($${price.toFixed(2)} vs stop $${stopPx.toFixed(2)}, ${ret.toFixed(2)}%)`;
+    if (price >= tgtPx) return `take profit hit ($${price.toFixed(2)} vs target $${tgtPx.toFixed(2)}, ${ret.toFixed(2)}%)`;
+  } else if (price <= stopPx * 0.99) {
+    return `stop breached ($${price.toFixed(2)} well below stop $${stopPx.toFixed(2)}) but the broker order has not filled: closing at market`;
+  }
   if (held >= cfg.force_close_after_days && ctx.etMin >= hm(15, 0)) return `time stop: day ${held} of max ${cfg.max_hold_days}, closing before the deadline`;
   if (Number(pos.market_value) > (cfg.max_position_pct / 100) * ctx.equity) return `position above ${cfg.max_position_pct}% cap`;
   const adverse = await q<any>(
@@ -138,6 +208,7 @@ async function requestExit(t: any, reason: string, pos: A.Position | undefined):
   if (qty < 1) { await q("UPDATE trades SET status='open' WHERE id=$1", [t.id]); return false; }
   const open = (await A.getOrders("open", 100)).filter((o) => o.symbol === t.ticker && o.side === "sell");
   for (const o of open) await A.cancelOrder(o.id);
+  if (open.length) await sleep(900);   // let the broker release the shares held by the protective orders
   const cid = `anch-x-${t.id}-${attempt}`;
   try {
     const o = await A.submitOrder({ symbol: t.ticker, qty, side: "sell", client_order_id: cid });
@@ -211,7 +282,8 @@ export async function decide(ctx: Ctx) {
 
   for (const s of ranked.slice(0, 15)) {
     res.considered++;
-    const verdict = await gate(s, cfg, snaps[s.ticker], heldSymbols);
+    const ta = await getTA(s.ticker, ctx.etDate).catch(() => null);
+    const verdict = await gate(s, cfg, snaps[s.ticker], heldSymbols, ta);
     if (!verdict.ok) {
       if (verdict.permanent) {
         await q("UPDATE signals SET status='rejected', status_reason=$2 WHERE id=$1", [s.id, verdict.reason]);
@@ -226,7 +298,11 @@ export async function decide(ctx: Ctx) {
     const snap = snaps[s.ticker]!;
     const px = snap.latestQuote?.ap || snap.latestTrade!.p;
     const scale = Math.min(1, Math.max(0.25, (0.4 + 0.6 * s.confidence) * (0.5 + s.trust)));
-    let value = (cfg.target_position_pct / 100) * ctx.equity * scale;
+    // Volatility: stop and target come from the stock's own daily range; calmer stocks get tighter levels, wilder stocks a smaller position.
+    const L = levels(ta?.atrPct ?? null, cfg);
+    const volScale = ta ? Math.min(1, Math.max(0.4, 2 / ta.atrPct)) : 1;
+    let value = (cfg.target_position_pct / 100) * ctx.equity * scale * volScale;
+    value = Math.min(value, (cfg.risk_per_trade_pct / 100) * ctx.equity / (L.stopPct / 100));   // a stop-out costs at most risk_per_trade_pct of the portfolio
     value = Math.min(value, (cfg.max_position_pct / 100) * ctx.equity * 0.95);
     const maxByCash = cash - (cfg.cash_buffer_pct / 100) * ctx.equity;
     const maxByGross = (cfg.max_gross_exposure_pct / 100) * ctx.equity - gross;
@@ -235,20 +311,32 @@ export async function decide(ctx: Ctx) {
     if (qty < 1) { res.deferred++; res.note = "not enough free cash / exposure room"; continue; }
 
     const notional = qty * px;
+    const stopPrice = Math.min(round2(px * (1 - L.stopPct / 100)), round2(px - 0.02));
+    const targetPrice = Math.max(round2(px * (1 + L.targetPct / 100)), round2(px + 0.02));
     const ins = await q<{ id: number }>(
-      `INSERT INTO trades(signal_id, ticker, status, qty, size_value, source_key, source_url, headline, event_type, reason, confidence, trust_at_entry)
-       VALUES ($1,$2,'entering',$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-      [s.id, s.ticker, qty, notional, s.source_key, s.url, s.headline, s.event_type, s.rationale, s.confidence, s.trust],
+      `INSERT INTO trades(signal_id, ticker, status, qty, size_value, source_key, source_url, headline, event_type, reason, confidence, trust_at_entry,
+                          stop_pct, target_pct, stop_price, initial_stop_price, target_price, atr_pct)
+       VALUES ($1,$2,'entering',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16) RETURNING id`,
+      [s.id, s.ticker, qty, notional, s.source_key, s.url, s.headline, s.event_type, s.rationale, s.confidence, s.trust, L.stopPct, L.targetPct, stopPrice, targetPrice, ta?.atrPct ?? null],
     );
     const tradeId = ins[0].id;
     await q("UPDATE signals SET status='traded', status_reason=$2 WHERE id=$1", [s.id, `trade #${tradeId}`]);
     try {
       let order: A.Order;
-      try { order = await A.submitOrder({ symbol: s.ticker, qty, side: "buy", client_order_id: `anch-e-${s.id}` }); }
-      catch (e: any) { if (e.status === 422) order = await A.getOrderByClientId(`anch-e-${s.id}`); else throw e; }
-      await q("UPDATE trades SET entry_order_id=$2 WHERE id=$1", [tradeId, order.id]);
+      let bracket = false;
+      const cid = `anch-e-${s.id}`;
+      try { order = await A.submitBracket({ symbol: s.ticker, qty, client_order_id: cid, stop_price: stopPrice, limit_price: targetPrice }); bracket = true; }
+      catch (e: any) {
+        if (![400, 403, 422].includes(e.status)) throw e;
+        try { order = await A.getOrderByClientId(cid); bracket = order.order_class === "bracket"; }   // an earlier attempt already created it
+        catch {
+          await log("warn", `bracket order rejected for ${s.ticker} (${e.message}); using a plain buy with software stops`);
+          order = await A.submitOrder({ symbol: s.ticker, qty, side: "buy", client_order_id: cid });
+        }
+      }
+      await q("UPDATE trades SET entry_order_id=$2, bracket=$3 WHERE id=$1", [tradeId, order.id, bracket]);
       await q("INSERT INTO decisions(ticker, signal_id, outcome, reason) VALUES ($1,$2,'traded',$3)", [s.ticker, s.id,
-        `BUY ${qty} ${s.ticker} (~$${notional.toFixed(0)}, ${((notional / ctx.equity) * 100).toFixed(1)}% of portfolio): ${s.rationale}`]);
+        `BUY ${qty} ${s.ticker} (~$${notional.toFixed(0)}, ${((notional / ctx.equity) * 100).toFixed(1)}% of portfolio). Stop $${stopPrice.toFixed(2)} (-${L.stopPct}%), target $${targetPrice.toFixed(2)} (+${L.targetPct}%)${ta ? `, daily volatility ${ta.atrPct.toFixed(1)}%` : ""}, ${bracket ? "protective orders placed at the broker" : "software stops"}. ${s.rationale}`]);
       tradesToday++; openCount++; cash -= notional; gross += notional; heldSymbols.add(s.ticker); res.traded++;
       await new Promise((r) => setTimeout(r, 1500));
       const fresh = (await q<any>("SELECT * FROM trades WHERE id=$1", [tradeId]))[0];
@@ -262,7 +350,7 @@ export async function decide(ctx: Ctx) {
   return res;
 }
 
-async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set<string>): Promise<Gate> {
+async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set<string>, ta: TA | null = null): Promise<Gate> {
   const bad = (reason: string, permanent = true): Gate => ({ ok: false, reason, permanent });
   if (!inUniverse(s.ticker)) return bad("ticker not in the approved liquid-stock universe");
   if (cfg.banned_tickers.includes(s.ticker)) return bad(`${s.ticker} is banned by instruction`);
@@ -278,6 +366,12 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
   if (price < 5) return bad(`price $${price} below $5 minimum`);
   const bid = snap.latestQuote?.bp, ask = snap.latestQuote?.ap;
   if (bid && ask && ask > 0 && (ask - bid) / ask > 0.01) return bad(`bid/ask spread too wide (${(((ask - bid) / ask) * 100).toFixed(2)}%)`, false);
+  if (ta) {
+    if (ta.sma50 && price < ta.sma50 * 0.95) return bad(`downtrend: $${price.toFixed(2)} is more than 5% below its 50-day average ($${ta.sma50.toFixed(2)})`);
+    if (ta.atrPct > 7) return bad(`too volatile: typical daily range ${ta.atrPct.toFixed(1)}% is above the pilot's 7% limit`);
+    if (ta.rsi != null && ta.rsi > 80) return bad(`overbought: RSI ${ta.rsi.toFixed(0)} is above 80, chasing risk`, false);
+    if (ta.sma20 && price > ta.sma20 * 1.15) return bad(`stretched: more than 15% above its 20-day average`, false);
+  }
   const prev = snap.prevDailyBar?.c;
   if (prev) {
     const move = (price / prev - 1) * 100;

@@ -37,8 +37,11 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
   const levels: Level[] = [];
   if (entry) {
     levels.push({ price: entry, label: "Entry" });
-    levels.push({ price: entry * (1 - cfg.config.stop_loss_pct / 100), label: `Stop −${cfg.config.stop_loss_pct}%` });
-    levels.push({ price: entry * (1 + cfg.config.take_profit_pct / 100), label: `Target +${cfg.config.take_profit_pct}%` });
+    // The levels this trade actually used (volatility-based; the stop may have been raised since entry).
+    const sp = t.stop_price ?? entry * (1 - cfg.config.stop_loss_pct / 100), tg = t.target_price ?? entry * (1 + cfg.config.take_profit_pct / 100);
+    if (t.initial_stop_price && t.stop_price && t.stop_price > t.initial_stop_price + 0.005) levels.push({ price: t.initial_stop_price, label: `First stop ${money(t.initial_stop_price)}` });
+    levels.push({ price: sp, label: `${t.stop_price && t.initial_stop_price && t.stop_price > t.initial_stop_price + 0.005 ? "Raised stop" : "Stop"} ${money(sp)}` });
+    levels.push({ price: tg, label: `Target ${money(tg)}` });
   }
   const tableBars = (inTrade.length ? inTrade : bars).slice(0, 600);
 
@@ -55,7 +58,7 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
 
       <Pane title={`${t.ticker} price during the trade`} right={`${tf} bars · IEX feed`}>
         <PriceChart bars={bars} markers={markers} levels={levels} />
-        <div className="legend" style={{ paddingTop: 0 }}><span>Stop and target lines show the rules in force now, applied to the entry price.</span></div>
+        <div className="legend" style={{ paddingTop: 0 }}><span>Stop and target are set from the stock's own daily volatility. The stop moves up (never down) once the trade is in profit. Orders are placed at the broker when the trade opens.</span></div>
       </Pane>
 
       <div className="split even">
