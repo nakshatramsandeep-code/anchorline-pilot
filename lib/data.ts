@@ -10,7 +10,7 @@ export async function overview() {
   const equity = latest ? Number(latest.equity) : START_EQUITY;
   const series: { ts: string; v: number }[] = [];
   const step = Math.max(1, Math.ceil(snaps.length / 300));
-  snaps.forEach((s, i) => { if (i % step === 0 || i === snaps.length - 1) series.push({ ts: s.ts, v: Number(s.equity) }); });
+  snaps.forEach((s, i) => { if (i % step === 0 || i === snaps.length - 1) series.push({ ts: new Date(s.ts).toISOString(), v: Number(s.equity) }); });
   const trades = await q<any>("SELECT * FROM trades WHERE status <> 'failed' ORDER BY id DESC");
   const closed = trades.filter((t) => t.status === "closed");
   const open = trades.filter((t) => ["entering", "open", "exiting"].includes(t.status));
@@ -19,7 +19,7 @@ export async function overview() {
   const cfg = await getConfig();
   return {
     equity, cash: latest ? Number(latest.cash) : START_EQUITY, positionsValue: latest ? Number(latest.positions_value) : 0,
-    lastUpdate: latest?.ts as string | undefined, series, trades, closed, open, wins, realised, cfg,
+    lastUpdate: latest ? new Date(latest.ts).toISOString() : undefined, series, trades, closed, open, wins, realised, cfg,
     ret: (equity / START_EQUITY - 1) * 100,
   };
 }
