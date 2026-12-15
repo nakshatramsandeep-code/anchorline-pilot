@@ -13,6 +13,7 @@ const dur = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? 
 
 export default async function TradePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!/^\d{1,9}$/.test(id)) notFound();
   const t = await tradeById(Number(id));
   if (!t) notFound();
   const [{ bars, tf }, cfg] = await Promise.all([loadTradeBars(t), getConfig()]);
