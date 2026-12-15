@@ -8,6 +8,7 @@ export const maxDuration = 30;
 // Chart data for one trade: price bars (OHLCV) around the trade plus the trade record. ?format=csv|json
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!/^\d{1,9}$/.test(id)) return NextResponse.json({ error: "trade not found" }, { status: 404 });
   const t = await tradeById(Number(id));
   if (!t) return NextResponse.json({ error: "trade not found" }, { status: 404 });
   const { bars, tf } = await loadTradeBars(t);

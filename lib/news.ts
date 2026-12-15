@@ -39,7 +39,12 @@ async function insertMany(rows: NewsRow[]) {
   return added;
 }
 
-// ---------- Alpaca news (Benzinga and others; names tickers) ----------
+// The publisher is the registrable domain of the article link, e.g. "marketscreener.com". Trust is learned per publisher.
+function publisher(url: string): string {
+  try { return new URL(url).hostname.replace(/^(www|m|amp|finance|markets)\./, "").toLowerCase(); } catch { return ""; }
+}
+
+// ---------- Alpaca news (names tickers) ----------
 async function ingestAlpaca(firstRun: boolean) {
   const start = new Date(Date.now() - maxAgeMs()).toISOString();
   const items = await getNews(start, firstRun ? 4 : 2, Object.keys(UNIVERSE));
@@ -53,8 +58,8 @@ async function ingestAlpaca(firstRun: boolean) {
     const headline = n.headline.trim();
     if (seen.has(headline) || !fresh(n.created_at)) continue;
     seen.add(headline);
-    const src = (n.source || "unknown").toLowerCase();
-    rows.push({ id: `alpaca:${n.id}`, source_key: `news:${src}`, source_name: n.source || "Alpaca News", headline, summary: (n.summary || "").trim().slice(0, 1200), url: n.url, tickers, published_at: n.created_at });
+    const pub = publisher(n.url) || (n.source || "unknown").toLowerCase();
+    rows.push({ id: `alpaca:${n.id}`, source_key: `news:${pub}`, source_name: pub, headline, summary: (n.summary || "").trim().slice(0, 1200), url: n.url, tickers, published_at: n.created_at });
   }
   return insertMany(rows);
 }
@@ -154,7 +159,7 @@ async function ingestFed() {
   const items = await fetchRss("https://www.federalreserve.gov/feeds/press_all.xml");
   const rows: NewsRow[] = [];
   for (const it of items) {
-    if (!it.title || !it.link || !it.date || !fresh(it.date)) continue;
+    if (!it.title || !it.link || !it.date || Date.now() - new Date(it.date).getTime() > 7 * 86400e3) continue;
     rows.push({ id: `fed:${hash(it.link)}`, source_key: "fed:press", source_name: "Federal Reserve", headline: it.title.slice(0, 400), summary: it.desc.slice(0, 600), url: it.link, tickers: [], published_at: it.date, kind: "context" });
   }
   return insertMany(rows);

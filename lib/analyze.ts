@@ -51,13 +51,13 @@ export async function judgeCallsToday(etDate: string): Promise<number> {
 
 // Judge up to `limit` unread items (newest first) in batches, never exceeding the daily AI-call cap.
 export async function analyzeNews(limit: number, etDate: string): Promise<{ analyzed: number; signals: number; calls: number; capped: boolean }> {
-  await q(`UPDATE news_items SET analyzed = true WHERE analyzed = false AND published_at < now() - interval '${LIMITS.newsMaxAgeH} hours'`);
+  await q(`UPDATE news_items SET analyzed = true WHERE analyzed = false AND kind = 'news' AND published_at < now() - interval '${LIMITS.newsMaxAgeH} hours'`);
   await q("UPDATE news_items SET analyzed = true WHERE analyzed = false AND kind <> 'news'");
   const rows = await q<any>(
     "SELECT id, source_name, headline, summary, tickers, published_at FROM news_items WHERE analyzed = false AND kind = 'news' ORDER BY published_at DESC LIMIT $1",
     [limit],
   );
-  const ctxRows = await q<any>("SELECT headline, published_at FROM news_items WHERE kind='context' AND published_at > now() - interval '48 hours' ORDER BY published_at DESC LIMIT 4");
+  const ctxRows = await q<any>("SELECT headline, published_at FROM news_items WHERE kind='context' AND published_at > now() - interval '7 days' ORDER BY published_at DESC LIMIT 4");
   const context = ctxRows.map((c) => `${c.published_at.toISOString?.() ?? c.published_at}: ${c.headline}`);
   let calls = await judgeCallsToday(etDate);
   let analyzed = 0, stored = 0, used = 0, capped = false;

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { runTick } from "@/lib/tick";
 
 export const dynamic = "force-dynamic";
@@ -6,7 +7,9 @@ export const maxDuration = 300;
 
 function authorised(req: NextRequest) {
   const s = process.env.CRON_SECRET;
-  return !!s && req.headers.get("authorization") === `Bearer ${s}`;
+  const got = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${s ?? ""}`);
+  return !!s && got.length === want.length && timingSafeEqual(got, want);
 }
 
 async function handle(req: NextRequest) {

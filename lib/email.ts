@@ -63,7 +63,7 @@ export async function processInbox(): Promise<{ seen: number; handled: number; e
         "INSERT INTO emails(direction, provider_id, ts, from_addr, to_addr, subject, body) VALUES ('in',$1,COALESCE($2::timestamptz, now()),$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id",
         [id, full.created_at ?? m.created_at ?? null, from, toAddr, subject, body.slice(0, 20000)]);
       if (!ins.length) continue;
-      await handleEmail(ins[0].id, from, subject, body);
+      await handleEmail(ins[0].id, from, subject, body, senderVerified(full));
       handled++;
     } catch (e: any) { await log("error", `inbound ${id}: ${e.message}`); }
   }
@@ -104,7 +104,24 @@ const CLASSIFY_SCHEMA = {
   required: ["intent", "summary"],
 };
 
-async function handleEmail(emailId: number, from: string, subject: string, body: string) {
+// The From line is easy to forge. When the provider passes along the receiving server's authentication
+// results (SPF / DKIM / DMARC), a message that failed them is treated as a spoof. Returns "fail", "pass" or "unknown".
+function senderVerified(full: any): "pass" | "fail" | "unknown" {
+  const h = full?.headers;
+  let ar = "";
+  if (Array.isArray(h)) ar = h.filter((x: any) => /^authentication-results$/i.test(x?.name ?? x?.key ?? "")).map((x: any) => String(x.value ?? "")).join(" ");
+  else if (h && typeof h === "object") ar = Object.entries(h).filter(([k]) => /^authentication-results$/i.test(k)).map(([, v]) => String(v)).join(" ");
+  ar = ar.toLowerCase();
+  if (!ar) return "unknown";
+  if (/(dmarc|dkim|spf)=(fail|softfail|permerror)/.test(ar) && !/dmarc=pass/.test(ar)) return "fail";
+  return /(dmarc|dkim)=pass/.test(ar) ? "pass" : "unknown";
+}
+
+async function handleEmail(emailId: number, from: string, subject: string, body: string, verified: "pass" | "fail" | "unknown" = "unknown") {
+  if (verified === "fail") {
+    await q("UPDATE emails SET classification='spoofed_sender', action_taken='ignored: sender authentication (SPF/DKIM/DMARC) failed; no instructions applied' WHERE id=$1", [emailId]);
+    return;
+  }
   if (!allowed().includes(from)) {
     await q("UPDATE emails SET classification='unauthorised_sender', action_taken='ignored: sender is not the authorised address; no instructions applied' WHERE id=$1", [emailId]);
     return;
@@ -114,7 +131,7 @@ async function handleEmail(emailId: number, from: string, subject: string, body:
     c = await gemini("classify_email", CLASSIFY_SYSTEM, `<email>\nSubject: ${subject}\n\n${body.slice(0, 5000)}\n</email>`, CLASSIFY_SCHEMA);
   } catch (e: any) {
     await q("UPDATE emails SET classification='error', action_taken=$2 WHERE id=$1", [emailId, `could not classify: ${e.message}`.slice(0, 300)]);
-    await sendEmail({ subject: `Re: ${subject}`, text: "I received your email but could not interpret it automatically, so I changed nothing. I will retry shortly; if this persists, please resend.", html: textToHtml("I received your email but could not interpret it automatically, so I changed nothing. I will retry shortly; if this persists, please resend.") }).catch(() => {});
+    await log("warn", `classify failed, will retry on the next poll: ${e.message}`);
     await q("DELETE FROM emails WHERE id=$1", [emailId]); // allow a retry on the next poll
     return;
   }
