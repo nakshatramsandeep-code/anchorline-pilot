@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   const step = async (name: string, fn: () => Promise<unknown>) => { try { out[name] = await fn(); } catch (e: any) { out[name] = `FAIL: ${e.message}`.slice(0, 300); } };
   const env = ["DATABASE_URL", "ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "ALPACA_BASE_URL", "GEMINI_API_KEY", "RESEND_API_KEY", "MAIL_FROM", "REPORT_TO", "CRON_SECRET"];
   out.env = Object.fromEntries(env.map((k) => [k, !!process.env[k]]));
+  out.addresses = { MAIL_FROM: process.env.MAIL_FROM, REPORT_TO: process.env.REPORT_TO, ALLOWED_SENDERS: process.env.ALLOWED_SENDERS ?? "(defaults to REPORT_TO)" };
   await step("db", async () => { await ensureSchema(); const r = await q("SELECT count(*)::int n FROM families"); return `ok, families=${r[0].n}`; });
   await step("config", async () => { const c = await getConfig(); return `ok, version ${c.id}`; });
   await step("alpaca", async () => {

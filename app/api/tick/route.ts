@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { runTick } from "@/lib/tick";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function authorised(req: NextRequest) {
   const s = process.env.CRON_SECRET;

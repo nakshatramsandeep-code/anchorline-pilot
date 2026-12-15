@@ -40,9 +40,15 @@ export async function processInbox(): Promise<{ seen: number; handled: number; e
   } catch (e: any) { return { seen: 0, handled: 0, error: e.message }; }
 
   let handled = 0;
+  const mine = addrOf(process.env.MAIL_FROM || "");
+  const notBefore = new Date(`${process.env.PILOT_START || "2026-12-14"}T00:00:00Z`).getTime() - 24 * 3600e3;
   for (const m of list.slice().reverse()) {
     const id = m.id as string;
     if (!id) continue;
+    // The mailbox domain may hold unrelated mail: only consider mail sent to this system's address, from the pilot period on.
+    const toList = (Array.isArray(m.to) ? m.to : [m.to]).map((x: any) => addrOf(String(x ?? "")));
+    if (mine && toList.length && !toList.includes(mine)) continue;
+    if (m.created_at && new Date(m.created_at).getTime() < notBefore) continue;
     const exists = await q("SELECT 1 FROM emails WHERE direction='in' AND provider_id=$1", [id]);
     if (exists.length) continue;
     try {

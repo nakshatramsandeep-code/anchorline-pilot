@@ -29,17 +29,25 @@ async function ingestAlpaca(firstRun: boolean) {
   const start = new Date(Date.now() - 30 * 3600e3).toISOString();
   const items = await getNews(start, firstRun ? 4 : 1);
   let added = 0;
+  const rows: Parameters<typeof insertNews>[0][] = [];
+  const seen = new Set<string>();
   for (const n of items) {
     if (!n.url || !n.headline) continue;
     const all = n.symbols ?? [];
     const tickers = all.filter(inUniverse);
     if (!tickers.length || all.length > 3) continue; // listicles / market roundups are noise
     const src = (n.source || "unknown").toLowerCase();
-    if (await insertNews({
+    const headline = n.headline.trim();
+    if (seen.has(headline)) continue;
+    seen.add(headline);
+    rows.push({
       id: `alpaca:${n.id}`, source_key: `news:${src}`, source_name: n.source || "Alpaca News",
-      headline: n.headline.trim(), summary: (n.summary || "").trim().slice(0, 1200), url: n.url,
-      tickers, published_at: n.created_at,
-    })) added++;
+      headline, summary: (n.summary || "").trim().slice(0, 1200), url: n.url, tickers, published_at: n.created_at,
+    });
+  }
+  for (let i = 0; i < rows.length; i += 10) {
+    const res = await Promise.all(rows.slice(i, i + 10).map((r) => insertNews(r).catch(() => false)));
+    added += res.filter(Boolean).length;
   }
   return added;
 }
