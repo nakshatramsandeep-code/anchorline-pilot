@@ -36,7 +36,12 @@ export async function GET(req: NextRequest) {
     if (!r.ok) return `HTTP ${r.status}`;
     const out: string[] = [];
     for (const d of j.data ?? []) {
-      const full: any = await (await fetch(`https://api.resend.com/domains/${d.id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } })).json().catch(() => ({}));
+      let full: any = await (await fetch(`https://api.resend.com/domains/${d.id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } })).json().catch(() => ({}));
+      if (req.nextUrl.searchParams.get("receiving") === "off" && d.name === (process.env.MAIL_FROM ?? "").match(/@([^>\s]+)/)?.[1]) {
+        const pr = await fetch(`https://api.resend.com/domains/${d.id}`, { method: "PATCH", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ capabilities: { receiving: "disabled" } }) });
+        out.push(`receiving off: HTTP ${pr.status}`);
+        full = await (await fetch(`https://api.resend.com/domains/${d.id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } })).json().catch(() => ({}));
+      }
       out.push(`${d.name}:${d.status} capabilities=${JSON.stringify(full.capabilities ?? d.capabilities ?? null)}`);
       for (const rec of full.records ?? []) out.push(`   ${rec.record ?? ""} ${rec.type} ${rec.name} -> ${String(rec.value).slice(0, 60)} [${rec.status}]`);
     }
