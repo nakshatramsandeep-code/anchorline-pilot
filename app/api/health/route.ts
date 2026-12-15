@@ -46,6 +46,15 @@ export async function GET(req: NextRequest) {
     if (!r.ok) return `HTTP ${r.status} ${JSON.stringify(j).slice(0, 160)}`;
     return (j.data ?? []).map((m: any) => `${String(m.created_at).slice(0, 19)} to=${JSON.stringify(m.to)} event=${m.last_event} subject="${String(m.subject).slice(0, 50)}"`);
   });
+  // Mail that reached the system's inbox, and whether it was picked up.
+  await step("recent_inbound", async () => {
+    const r = await fetch("https://api.resend.com/emails/receiving?limit=12", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) return `HTTP ${r.status}`;
+    const known = await q<any>("SELECT provider_id FROM emails WHERE direction='in'");
+    const seen = new Set(known.map((k: any) => k.provider_id));
+    return (j.data?.data ?? j.data ?? []).map((m: any) => `${String(m.created_at).slice(0, 19)} from=${JSON.stringify(m.from)} to=${JSON.stringify(m.to)} subject="${String(m.subject).slice(0, 50)}" stored=${seen.has(m.id)}`);
+  });
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }
