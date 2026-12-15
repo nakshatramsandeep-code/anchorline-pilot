@@ -12,6 +12,16 @@ export const maxDuration = 60;
 export async function GET(req: NextRequest) {
   const s = process.env.CRON_SECRET;
   if (!s || req.headers.get("authorization") !== `Bearer ${s}`) return NextResponse.json({ error: "unauthorised" }, { status: 401 });
+  // ?report_html=1 renders today's report from live data without sending it.
+  if (req.nextUrl.searchParams.get("report_html") === "1") {
+    const { buildReport } = await import("@/lib/report");
+    const { etParts } = await import("@/lib/time");
+    await ensureSchema();
+    const et = etParts();
+    const [{ config: cfg }, account, clock, positions] = await Promise.all([getConfig(), A.getAccount(), A.getClock(), A.getPositions()]);
+    const r = await buildReport({ cfg, clock, account, positions, etDate: et.date, etMin: et.minutes, equity: Number(account.equity) }, et.date);
+    return new NextResponse(r.html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
   const out: Record<string, unknown> = {};
   const step = async (name: string, fn: () => Promise<unknown>) => { try { out[name] = await fn(); } catch (e: any) { out[name] = `FAIL: ${e.message}`.slice(0, 300); } };
   const env = ["DATABASE_URL", "ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "ALPACA_BASE_URL", "GEMINI_API_KEY", "RESEND_API_KEY", "MAIL_FROM", "REPORT_TO", "CRON_SECRET"];
