@@ -396,7 +396,7 @@ export async function decide(ctx: Ctx) {
           sectorExposurePct: ((secNow + notional) / ctx.equity) * 100, riskUsd: newRisk, bracket, cfg,
         });
       } catch (e: any) { await log("warn", `memo ${s.ticker}: ${e.message}`); }
-      await q("UPDATE trades SET entry_order_id=$2, bracket=$3, memo=$4 WHERE id=$1", [tradeId, order.id, bracket, memo]);
+      await q("UPDATE trades SET entry_order_id=$2, bracket=$3, memo=$4, trade_no = (SELECT coalesce(max(trade_no), 0) + 1 FROM trades) WHERE id=$1", [tradeId, order.id, bracket, memo]);
       await q("INSERT INTO decisions(ticker, signal_id, outcome, reason) VALUES ($1,$2,'traded',$3)", [s.ticker, s.id,
         `BUY ${qty} ${s.ticker} (~$${notional.toFixed(0)}, ${((notional / ctx.equity) * 100).toFixed(1)}% of portfolio). Stop $${stopPrice.toFixed(2)} (-${L.stopPct}%), target $${targetPrice.toFixed(2)} (+${L.targetPct}%)${ta ? `, daily volatility ${ta.atrPct.toFixed(1)}%` : ""}, ${bracket ? "protective orders placed at the broker" : "software stops"}. ${s.rationale}${adj.mult !== 1 ? ` Sized x${adj.mult} from what our own trades have taught us.` : ""}`]);
       tradesToday++; openCount++; cash -= notional; gross += notional; heldSymbols.add(s.ticker); res.traded++;

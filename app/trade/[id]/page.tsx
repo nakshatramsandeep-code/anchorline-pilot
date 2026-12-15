@@ -50,7 +50,7 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
   return (
     <>
       <a className="back" href="/karthik#trades">← All trades</a>
-      <Title h={`Trade #${t.id}: ${t.ticker}`} sub={<>{t.headline}</>} />
+      <Title h={`Trade #${t.trade_no ?? t.id}: ${t.ticker}`} sub={<>{t.headline}</>} />
       <div className="metrics">
         <Metric k="Status" v={<Pill s={t.status} />} f={t.exit_reason ?? (t.status === "open" ? "Position is open" : "")} />
         <Metric k="Entry → exit" v={`${entry ? money(entry) : "-"} → ${t.exit_price ? money(t.exit_price) : last ? money(last) : "-"}`} f={t.qty ? `${t.qty} shares · ${money(t.size_value, 0)} at entry` : ""} />

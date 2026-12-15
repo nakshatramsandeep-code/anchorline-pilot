@@ -6,6 +6,8 @@ import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/co
 import { PagedTable, PagedList } from "@/components/Paged";
 export const dynamic = "force-dynamic";
 
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
+
 export default async function Karthik() {
   const [o, c, src, scans, dec, mails, hist, lr, rel] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory(), learning(), reliabilityTable()]);
   const latestDay = c.daily[0];
@@ -26,31 +28,27 @@ export default async function Karthik() {
         <Metric k="Rules version" v={`v${o.cfg.id}`} f={o.cfg.config.trading_paused ? "Entries paused" : "Entries active"} />
       </div>
 
-      <div className="split">
-        <section className="pane"><EquityChart series={o.hseries} holdings title="Portfolio value" /></section>
-        <Pane title="Open positions" right={`${o.open.length}`}>
+      <section className="pane"><EquityChart series={o.hseries} holdings title="Portfolio value" /></section>
+
+      <Pane title="Open positions" right={`${o.open.length}`}>
           <PagedTable head={<tr><th>Stock</th><th className="num">Qty</th><th className="num">Avg</th><th className="num">Live</th><th className="num">Invested</th><th className="num">Value</th><th className="num">Returns</th></tr>}>
               {o.open.length === 0 && <tr><td colSpan={7} className="muted">No open positions.</td></tr>}
-              {o.open.map((t: any) => (<tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td>{(() => { const p = o.live[t.ticker]; return p ? (<><td className="num">{p.qty}</td><td className="num">{money(p.avg)}</td><td className="num">{money(p.price)}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td className="num"><Money n={p.pl} /><br /><Pct n={p.plPct} /></td></>) : (<><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">-</td><td className="num">-</td><td className="num">-</td><td className="num"><Pill s={t.status} /></td></>); })()}</tr>))}
+              {o.open.map((t: any) => (<tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.trade_no ?? t.id}</a>} /></td>{(() => { const p = o.live[t.ticker]; return p ? (<><td className="num">{p.qty}</td><td className="num">{money(p.avg)}</td><td className="num">{money(p.price)}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td className="num"><Money n={p.pl} /><br /><Pct n={p.plPct} /></td></>) : (<><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">-</td><td className="num">-</td><td className="num">-</td><td className="num"><Pill s={t.status} /></td></>); })()}</tr>))}
             </PagedTable>
         </Pane>
-      </div>
 
       <Pane title="All trades" right={`${o.trades.length}`} id="trades">
-        <PagedTable head={<tr><th>Trade</th><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th><th>Reason</th><th>News and link</th><th>Exit reason</th></tr>}>
-            {o.trades.length === 0 && <tr><td colSpan={10} className="muted">No trades yet.</td></tr>}
+        <PagedTable head={<tr><th>No.</th><th>Stock</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th><th>Why we traded, and the source</th><th>How it ended</th></tr>}>
+            {o.trades.length === 0 && <tr><td colSpan={7} className="muted">No trades yet.</td></tr>}
             {o.trades.map((t: any) => (
               <tr key={t.id}>
-                <td className="mono">{t.id}</td>
-                <td><b>{t.ticker}</b><div className="muted">{t.event_type}</div></td>
-                <td><Pill s={t.status} /></td>
-                <td className="num">{t.qty}</td>
-                <td className="num">{t.entry_price ? money(t.entry_price) : "-"}<div className="muted">{fmtIST(t.opened_at ?? t.created_at)}</div></td>
+                <td className="mono"><a href={`/trade/${t.id}`}>#{t.trade_no ?? t.id}</a></td>
+                <td><b>{t.ticker}</b><div className="muted">{t.event_type}</div><div style={{ marginTop: 4 }}><Pill s={t.status} /></div></td>
+                <td className="num">{t.entry_price ? money(t.entry_price) : "-"}<div className="muted">{t.qty} sh</div><div className="muted">{fmtIST(t.opened_at ?? t.created_at)}</div></td>
                 <td className="num">{t.exit_price ? money(t.exit_price) : "-"}<div className="muted">{t.closed_at ? fmtIST(t.closed_at) : ""}</div></td>
                 <td className="num">{t.pnl != null ? <><Money n={t.pnl} /><div><Pct n={t.ret_pct} /></div></> : "-"}</td>
-                <td style={{ minWidth: 220 }}>{t.reason}<div className="muted">Confidence {(t.confidence * 100).toFixed(0)}% · source trust {(t.trust_at_entry * 100).toFixed(0)}%</div></td>
-                <td style={{ minWidth: 220 }}>{t.headline}<div className="mono"><a href={t.source_url} target="_blank" rel="noreferrer">{t.source_url}</a></div></td>
-                <td className="muted" style={{ minWidth: 150 }}>{t.exit_reason ?? "-"}</td>
+                <td style={{ minWidth: 200, maxWidth: 360 }}>{t.reason}<div className="muted">Confidence {(t.confidence * 100).toFixed(0)}% · source trust {(t.trust_at_entry * 100).toFixed(0)}%</div><div className="muted">{t.headline}</div><div className="mono"><a href={t.source_url} target="_blank" rel="noreferrer">{hostOf(t.source_url)} ↗</a></div></td>
+                <td className="muted" style={{ minWidth: 120, maxWidth: 220 }}>{t.exit_reason ?? "-"}</td>
               </tr>
             ))}
           </PagedTable>
@@ -79,7 +77,7 @@ export default async function Karthik() {
           </PagedTable>
         </Pane>
         <Pane title="Filters checked against what happened next">
-          <PagedTable head={<tr><th>Why it was turned down</th><th className="num">Cases</th><th className="num">Measured</th><th className="num">Avg move</th><th className="num">Went up</th></tr>}>
+          <PagedTable head={<tr><th>Why it was turned down</th><th className="num">Cases</th><th className="num">Measured</th><th className="num">Move</th><th className="num">Up</th></tr>}>
             {lr.shadow.length === 0 && <tr><td colSpan={5} className="muted">Nothing turned down yet. Each rejected stock is followed afterwards to see whether the filter was right.</td></tr>}
             {lr.shadow.map((x: any) => (<tr key={x.cls}><td>{x.cls}</td><td className="num">{x.n}</td><td className="num">{x.measured}</td><td className="num">{x.mean_ret == null ? "-" : <Pct n={Number(x.mean_ret)} />}</td><td className="num">{x.win_rate == null ? "-" : `${(Number(x.win_rate) * 100).toFixed(0)}%`}</td></tr>))}
           </PagedTable>

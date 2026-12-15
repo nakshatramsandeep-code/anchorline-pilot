@@ -27,8 +27,8 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
 
   const markers: Marker[] = [];
   for (const t of trades) {
-    if (t.entry_price && t.opened_at) markers.push({ t: t.opened_at, price: t.entry_price, label: `#${t.id} Buy`, kind: "entry" });
-    if (t.exit_price && t.closed_at) markers.push({ t: t.closed_at, price: t.exit_price, label: `#${t.id} Sell`, kind: "exit" });
+    if (t.entry_price && t.opened_at) markers.push({ t: t.opened_at, price: t.entry_price, label: `#${t.trade_no ?? t.id} Buy`, kind: "entry" });
+    if (t.exit_price && t.closed_at) markers.push({ t: t.closed_at, price: t.exit_price, label: `#${t.trade_no ?? t.id} Sell`, kind: "exit" });
   }
   const last = bars.length ? bars[bars.length - 1] : null;
   const days = [...new Set(bars.map((b) => etDate(b.t)))];
@@ -57,7 +57,7 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
         <Pane title="Our trades in this stock">
           <PagedTable head={<tr><th>Trade</th><th>Status</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th></tr>}>
               {trades.length === 0 && <tr><td colSpan={5} className="muted">No trades yet.</td></tr>}
-              {trades.map((t: any) => (<tr key={t.id}><td><a href={`/trade/${t.id}`}>#{t.id}</a><div className="muted mono">{fmtIST(t.opened_at ?? t.created_at)}</div></td><td><Pill s={t.status} /></td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">{t.exit_price ? money(t.exit_price) : "-"}</td><td className="num">{t.pnl != null ? <Money n={t.pnl} /> : "-"}</td></tr>))}
+              {trades.map((t: any) => (<tr key={t.id}><td><a href={`/trade/${t.id}`}>#{t.trade_no ?? t.id}</a><div className="muted mono">{fmtIST(t.opened_at ?? t.created_at)}</div></td><td><Pill s={t.status} /></td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">{t.exit_price ? money(t.exit_price) : "-"}</td><td className="num">{t.pnl != null ? <Money n={t.pnl} /> : "-"}</td></tr>))}
             </PagedTable>
         </Pane>
         <Pane title="Recent news and what the system made of it">
