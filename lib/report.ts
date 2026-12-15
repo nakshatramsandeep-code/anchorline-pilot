@@ -128,11 +128,11 @@ export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subje
   }
 
   // ---- changes to the rules and emails (only when there are any) ----
-  const rules = await q<any>("SELECT id, created_at, source, note FROM config_versions WHERE created_at > $1 AND source <> 'default' ORDER BY id", [since]);
+  const rules = await q<any>("SELECT id, created_at, source, note FROM config_versions WHERE created_at > $1 AND (source LIKE 'email:%' OR source = 'auto-learn') ORDER BY id", [since]);
   const mails = await q<any>("SELECT ts, from_addr, subject, classification, action_taken FROM emails WHERE direction='in' AND ts > $1 ORDER BY ts", [since]);
   if (rules.length || mails.length) {
     const inner = mails.map((m: any) => `<div style="padding:7px 0;border-top:1px solid ${C.line};font-size:13px"><b>${esc(cut(m.subject, 70))}</b> <span style="color:${C.mute}">from ${esc(m.from_addr)} · ${esc(m.classification ?? "")}</span><div style="color:${C.mute};font-size:12px">${esc(cut(m.action_taken ?? "-", 160))}</div></div>`).join("") +
-      rules.map((r: any) => `<div style="padding:7px 0;border-top:1px solid ${C.line};font-size:13px">${badge(`RULES v${r.id}`, C.accent)} <span style="color:${C.mute}">${esc(r.source)}</span><div style="font-size:12px;color:${C.ink};margin-top:3px">${esc(cut(r.note, 220))}</div></div>`).join("");
+      rules.map((r: any) => `<div style="padding:7px 0;border-top:1px solid ${C.line};font-size:13px">${badge(`RULES v${r.id}`, C.accent)} <span style="color:${C.mute}">${r.source === "auto-learn" ? "automatic tuning" : "from Karthik's email"}</span><div style="font-size:12px;color:${C.ink};margin-top:3px">${esc(cut(r.note, 220))}</div></div>`).join("");
     cards.push(card("Changes and instructions", inner.replace("border-top:1px solid " + C.line + ";", "")));
     T.push("Changes and instructions:", ...mails.map((m: any) => ` - email "${cut(m.subject, 70)}" from ${m.from_addr}: ${m.classification}, ${cut(m.action_taken ?? "-", 120)}`), ...rules.map((r: any) => ` - rules v${r.id} (${r.source}): ${cut(r.note, 200)}`), "");
   }
