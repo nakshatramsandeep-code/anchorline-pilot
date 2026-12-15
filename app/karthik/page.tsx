@@ -20,7 +20,7 @@ export default async function Karthik() {
       </div>
       <div className="metrics">
         <Metric k="Running cost, latest day" v={money(latestDay ? Number(latestDay.cost) : 0, 4)} f={latestDay ? `${String(latestDay.d).slice(0, 10)} · ${latestDay.calls} AI calls` : "No usage yet"} />
-        <Metric k="Running cost, total" v={money(c.total, 4)} f="Ai usage · hosting on free tiers" />
+        <Metric k="Running cost, total" v={money(c.total, 4)} f="AI usage · hosting on free tiers" />
         <Metric k="Win rate" v={winRate == null ? "-" : `${winRate.toFixed(0)}%`} f={`${o.closed.length} closed`} />
         <Metric k="Rules version" v={`v${o.cfg.id}`} f={o.cfg.config.trading_paused ? "Entries paused" : "Entries active"} />
       </div>

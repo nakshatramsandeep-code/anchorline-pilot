@@ -20,7 +20,7 @@ b { color: var(--strong); font-weight: 600; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--strong); letter-spacing: -.01em; }
 .brand i { width: 26px; height: 26px; border-radius: 8px; background: var(--green); display: inline-flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-size: 15px; font-weight: 700; }
 .tabs { display: flex; gap: 4px; height: 100%; }
-.tabs a { display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; text-decoration: none; transition: color .15s; }
+.tabs a { white-space: nowrap; display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; text-decoration: none; transition: color .15s; }
 .tabs a:hover { color: var(--strong); }
 .tabs a.on { color: var(--strong); border-bottom-color: var(--green); }
 .grow { flex: 1; }
