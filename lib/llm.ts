@@ -65,7 +65,7 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
       await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
       continue;
     }
-    if (!res.ok) throw new Error(`Gemini ${res.status}: ${text.slice(0, 400)}`);
+    if (!res.ok) { note(m, res.status, text); throw new Error(`Gemini failed on every model. ${trail.join(" | ")}`.slice(0, 900)); }
     working = m;
     const data = JSON.parse(text);
     const u = data.usageMetadata ?? {};
