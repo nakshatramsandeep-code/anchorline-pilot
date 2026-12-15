@@ -32,6 +32,7 @@ export async function costs() {
   return { daily, total: Number(t.c) };
 }
 
+export async function scansLog() { return q<any>("SELECT * FROM scans ORDER BY id DESC LIMIT 14"); }
 export async function sourcesTable() { return q<any>("SELECT * FROM sources ORDER BY n DESC, key"); }
 export async function decisionsLog(n = 40) { return q<any>("SELECT * FROM decisions ORDER BY id DESC LIMIT $1", [n]); }
 export async function emailsLog(n = 30) { return q<any>("SELECT id, direction, ts, from_addr, subject, classification, action_taken FROM emails ORDER BY id DESC LIMIT $1", [n]); }

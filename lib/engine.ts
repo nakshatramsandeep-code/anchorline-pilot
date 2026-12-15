@@ -187,7 +187,7 @@ export async function decide(ctx: Ctx) {
   if (ctx.etMin >= cutoff) { res.note = "too close to the close for new entries"; return res; }
   if (ctx.account.trading_blocked) { res.note = "account trading blocked"; return res; }
 
-  await q("UPDATE signals SET status='expired', status_reason='news older than 30h' WHERE status='new' AND news_id IN (SELECT id FROM news_items WHERE published_at < now() - interval '30 hours')");
+  await q("UPDATE signals SET status='expired', status_reason='news older than 18h' WHERE status='new' AND news_id IN (SELECT id FROM news_items WHERE published_at < now() - interval '18 hours')");
   const cands = await q<any>(
     `SELECT s.*, n.url, n.headline, n.source_key, n.published_at FROM signals s JOIN news_items n ON n.id = s.news_id
      WHERE s.status='new' AND s.direction='bullish' ORDER BY s.confidence DESC, s.materiality DESC LIMIT 25`,

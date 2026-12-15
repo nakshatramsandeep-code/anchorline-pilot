@@ -1,8 +1,7 @@
 import * as A from "./alpaca";
 import { claim, ensureSchema, log, q } from "./db";
 import { getConfig } from "./config";
-import { ingestNews } from "./news";
-import { analyzeNews } from "./analyze";
+import { maybeScan } from "./scan";
 import { Ctx, decide, monitor, snapshotEquity, PILOT_END, PILOT_START } from "./engine";
 import { processInbox } from "./email";
 import { sendDailyReport } from "./report";
@@ -21,12 +20,12 @@ export async function runTick(force: string[] = []) {
     out.inbox = await processInbox();
     const { config: cfg } = await getConfig();
 
-    // 2. news -> signals
-    out.ingest = await ingestNews();
-    out.analyze = await analyzeNews();
-
-    // 3. broker state
+    // 2. broker state (the scan needs to know whether the market is open)
     const [account, clock, positions] = await Promise.all([A.getAccount(), A.getClock(), A.getPositions()]);
+
+    // 3. news -> signals, rate-limited: market open, not the first 5 / last 15 minutes, at most 10 scans a day, 25+ minutes apart
+    try { out.scan = await maybeScan({ isOpen: clock.is_open, etDate: et.date, etMin: et.minutes, weekday: et.weekday }, force.includes("scan")); }
+    catch (e: any) { await log("error", `scan: ${e.message}`); out.scan = `error: ${e.message}`; }
     const ctx: Ctx = { cfg, clock, account, positions, etDate: et.date, etMin: et.minutes, equity: Number(account.equity) };
 
     // 4. trading

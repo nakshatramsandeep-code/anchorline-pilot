@@ -67,7 +67,7 @@ export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subje
   L.push("", "## Looking ahead to today's session");
   const pend = await q<any>(
     `SELECT s.ticker, s.confidence, s.materiality, s.rationale, n.headline FROM signals s JOIN news_items n ON n.id=s.news_id
-     WHERE s.status='new' AND s.direction='bullish' AND n.published_at > now() - interval '30 hours' ORDER BY s.confidence DESC LIMIT 5`);
+     WHERE s.status='new' AND s.direction='bullish' AND n.published_at > now() - interval '18 hours' ORDER BY s.confidence DESC LIMIT 5`);
   if (!pend.length) L.push("No qualifying bullish news is queued right now. The system keeps scanning during the session and only trades if something solid appears.");
   for (const s of pend) L.push(`Watching ${s.ticker} (confidence ${(s.confidence * 100).toFixed(0)}%, materiality ${s.materiality}/10): ${s.headline}`);
 

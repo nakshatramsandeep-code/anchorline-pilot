@@ -60,6 +60,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS job_runs (key TEXT PRIMARY KEY, ran_at TIMESTAMPTZ NOT NULL DEFAULT now(), detail TEXT)`,
   `CREATE TABLE IF NOT EXISTS run_log (
      id SERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), level TEXT, msg TEXT)`,
+  `ALTER TABLE news_items ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'news'`,
+  `CREATE TABLE IF NOT EXISTS scans (
+     id SERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), et_date DATE NOT NULL, kind TEXT NOT NULL,
+     added INT, analyzed INT, signals INT, calls INT, item_limit INT, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS families (
      id SERIAL PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, share_pct DOUBLE PRECISION NOT NULL)`,
 ];

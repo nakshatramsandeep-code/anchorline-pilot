@@ -1,9 +1,10 @@
 name: tick
-# GitHub schedules can run late (often 5-30 min) or occasionally skip, so the server decides what is due
-# and every job is idempotent. The 15:00 ET forced-exit window leaves an hour of buffer for that.
+# Backup trigger: every 15 minutes, around the clock, so the mailbox is read at night too.
+# Vercel Cron (vercel.json) is the hourly fallback. GitHub schedules can run late or skip, so the server
+# decides what is due, overlapping runs are blocked by a lock, and every job is idempotent.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 concurrency:

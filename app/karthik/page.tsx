@@ -1,4 +1,4 @@
-import { overview, costs, sourcesTable, decisionsLog, emailsLog, configHistory, recentErrors } from "@/lib/data";
+import { overview, costs, sourcesTable, scansLog, decisionsLog, emailsLog, configHistory, recentErrors } from "@/lib/data";
 import { describeConfig } from "@/lib/config";
 import { fmtIST, money } from "@/lib/time";
 import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
@@ -6,7 +6,7 @@ import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/co
 export const dynamic = "force-dynamic";
 
 export default async function Karthik() {
-  const [o, c, src, dec, mails, hist, errs] = await Promise.all([overview(), costs(), sourcesTable(), decisionsLog(), emailsLog(), configHistory(), recentErrors()]);
+  const [o, c, src, scans, dec, mails, hist, errs] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory(), recentErrors()]);
   const latestDay = c.daily[0];
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
   return (
@@ -81,6 +81,17 @@ export default async function Karthik() {
           </table></div>
         </Pane>
       </div>
+
+      <Pane title="News scans (rate-limited)" right={`${scans.length} recent`} id="scans">
+        <div className="tw"><table>
+          <thead><tr><th>When</th><th>Type</th><th className="num">New items</th><th className="num">Read</th><th className="num">Signals</th><th className="num">AI calls</th><th>Note</th></tr></thead>
+          <tbody>
+            {scans.length === 0 && <tr><td colSpan={7} className="muted">No scans yet. Scans run while the market is open (not in the first 5 or last 15 minutes), at most 10 a day, 25+ minutes apart.</td></tr>}
+            {scans.map((x: any) => (<tr key={x.id}><td className="mono">{fmtIST(x.ts)}</td><td>{x.kind === "premarket" ? "Pre-market" : "Session"}</td><td className="num">{x.added}</td><td className="num">{x.analyzed} / {x.item_limit}</td><td className="num">{x.signals}</td><td className="num">{x.calls}</td><td>{x.note}</td></tr>))}
+          </tbody>
+        </table></div>
+        <div className="foot" style={{ paddingBottom: 14 }}>Sources: Alpaca news (Benzinga), SEC 8-K, PR Newswire (needs a ticker in the text), FDA (company must be named in the text), Federal Reserve (market context only, never a buy trigger). News older than 18 hours is dropped. AI judging is capped at 15 calls a day.</div>
+      </Pane>
 
       <div className="split even">
         <Pane title="Daily running cost" id="cost">
