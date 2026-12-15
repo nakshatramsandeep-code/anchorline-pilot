@@ -7,7 +7,9 @@ const PRICES: { match: RegExp; in: number; out: number }[] = [
   { match: /flash-lite/, in: 0.1, out: 0.4 },
   { match: /flash/, in: 0.3, out: 2.5 },
 ];
-const model = () => process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
+let working: string | null = null; // remembered per warm instance
+const modelOrder = () => [...new Set([working, process.env.GEMINI_MODEL, ...CANDIDATES].filter(Boolean) as string[])];
 
 export function estimateCost(m: string, inTok: number, outTok: number): number {
   const p = PRICES.find((x) => x.match.test(m)) ?? PRICES[PRICES.length - 1];
@@ -18,8 +20,10 @@ export function estimateCost(m: string, inTok: number, outTok: number): number {
 export async function gemini<T>(purpose: string, system: string, user: string, schema: any): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY not set");
-  const m = model();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+  let m = modelOrder()[0];
+  const order = modelOrder();
+  let mi = 0;
+  const urlFor = (name: string) => `https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`;
   const mkBody = (thinking: boolean) => ({
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: user }] }],
@@ -33,11 +37,13 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
   let thinking = true;
   let lastErr: any;
   for (let i = 0; i < 4; i++) {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(mkBody(thinking)), cache: "no-store" });
+    const res = await fetch(urlFor(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(mkBody(thinking)), cache: "no-store" });
     const text = await res.text();
     if (res.status === 400 && thinking && /think/i.test(text)) { thinking = false; continue; }
+    if ((res.status === 404 || /no longer available|not found|not supported/i.test(text)) && !res.ok && mi < order.length - 1) { mi++; m = order[mi]; lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 160)}`); i--; continue; }
     if (res.status === 429 || res.status >= 500) { lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`); await new Promise((r) => setTimeout(r, 1500 * (i + 1))); continue; }
     if (!res.ok) throw new Error(`Gemini ${res.status}: ${text.slice(0, 400)}`);
+    working = m;
     const data = JSON.parse(text);
     const u = data.usageMetadata ?? {};
     const inTok = u.promptTokenCount ?? 0, outTok = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);

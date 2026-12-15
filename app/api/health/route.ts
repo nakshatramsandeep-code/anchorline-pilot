@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
   await step("alpaca_data", async () => { const sn = await A.getSnapshots(["AAPL"]); return sn.AAPL?.latestTrade ? "ok" : "no trade data"; });
   await step("gemini", async () => {
     const r = await gemini<{ ok: boolean }>("health", "Reply with JSON only.", "Return {\"ok\": true}", { type: "OBJECT", properties: { ok: { type: "BOOLEAN" } }, required: ["ok"] });
-    return `ok (${process.env.GEMINI_MODEL || "gemini-2.5-flash"}) -> ${JSON.stringify(r)}`;
+    const used = await q<any>("SELECT model FROM llm_calls ORDER BY id DESC LIMIT 1");
+    return `ok (model ${used[0]?.model}) -> ${JSON.stringify(r)}`;
   });
   await step("resend_domains", async () => {
     const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
