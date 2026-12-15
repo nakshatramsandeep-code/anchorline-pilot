@@ -19,9 +19,10 @@ export default function Chart({ series, base = 100000, scale = 1 }: { series: P[
   const data = useMemo(() => {
     const p = PERIODS.find((x) => x.k === period)!;
     const pts = series.map((s) => ({ ts: s.ts, v: s.v * scale }));
-    if (!p.ms || !pts.length) return pts;
+    const ms = p.ms;
+    if (!ms || !pts.length) return pts;
     const end = new Date(pts[pts.length - 1].ts).getTime();
-    const cut = pts.filter((s) => new Date(s.ts).getTime() >= end - p.ms);
+    const cut = pts.filter((s) => new Date(s.ts).getTime() >= end - ms);
     return cut.length >= 2 ? cut : pts.slice(-2);
   }, [series, period, scale]);
 
