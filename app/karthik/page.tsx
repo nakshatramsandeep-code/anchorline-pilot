@@ -1,4 +1,4 @@
-import { overview, costs, sourcesTable, scansLog, decisionsLog, emailsLog, configHistory } from "@/lib/data";
+import { overview, costs, sourcesTable, scansLog, decisionsLog, emailsLog, configHistory, learning, reliabilityTable } from "@/lib/data";
 import { describeConfig } from "@/lib/config";
 import { fmtIST, money } from "@/lib/time";
 import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
@@ -7,7 +7,7 @@ import { PagedTable, PagedList } from "@/components/Paged";
 export const dynamic = "force-dynamic";
 
 export default async function Karthik() {
-  const [o, c, src, scans, dec, mails, hist] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory()]);
+  const [o, c, src, scans, dec, mails, hist, lr, rel] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory(), learning(), reliabilityTable()]);
   const latestDay = c.daily[0];
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
   return (
@@ -68,6 +68,36 @@ export default async function Karthik() {
               {src.length === 0 && <tr><td colSpan={5} className="muted">Sources appear once a trade has been open for an hour.</td></tr>}
               {src.map((s: any) => (<tr key={s.key}><td className="mono">{s.key}</td><td className="num">{((s.alpha / (s.alpha + s.beta)) * 100).toFixed(0)}%</td><td className="num">{s.wins}</td><td className="num">{s.losses}</td><td className="num">{s.n}</td></tr>))}
             </PagedTable>
+        </Pane>
+      </div>
+
+      <div className="split even">
+        <Pane title="What the system has learned (from live and closed trades)">
+          <PagedTable head={<tr><th>Condition</th><th>Value</th><th className="num">Evidence</th><th className="num">Trades</th></tr>}>
+            {lr.stats.length === 0 && <tr><td colSpan={4} className="muted">Learning starts once a new trade has been open for an hour.</td></tr>}
+            {lr.stats.map((x: any) => (<tr key={x.dim + x.bucket}><td>{String(x.dim).replace("_", " ")}</td><td>{x.bucket}</td><td className="num">{((x.alpha / (x.alpha + x.beta)) * 100).toFixed(0)}%</td><td className="num">{x.n}</td></tr>))}
+          </PagedTable>
+        </Pane>
+        <Pane title="Filters checked against what happened next">
+          <PagedTable head={<tr><th>Why it was turned down</th><th className="num">Cases</th><th className="num">Measured</th><th className="num">Avg move</th><th className="num">Went up</th></tr>}>
+            {lr.shadow.length === 0 && <tr><td colSpan={5} className="muted">Nothing turned down yet. Each rejected stock is followed afterwards to see whether the filter was right.</td></tr>}
+            {lr.shadow.map((x: any) => (<tr key={x.cls}><td>{x.cls}</td><td className="num">{x.n}</td><td className="num">{x.measured}</td><td className="num">{x.mean_ret == null ? "-" : <Pct n={Number(x.mean_ret)} />}</td><td className="num">{x.win_rate == null ? "-" : `${(Number(x.win_rate) * 100).toFixed(0)}%`}</td></tr>))}
+          </PagedTable>
+        </Pane>
+      </div>
+
+      <div className="split even">
+        <Pane title="Source reliability (reliable outlets only)">
+          <PagedTable head={<tr><th>Publisher</th><th>Reliability</th><th className="num">Items</th><th className="num">Signals</th><th className="num">Trades</th></tr>}>
+            {rel.length === 0 && <tr><td colSpan={5} className="muted">No news captured yet.</td></tr>}
+            {rel.map((r: any) => (<tr key={r.source_key}><td className="mono">{String(r.source_key).replace(/^news:/, "")}</td><td>{r.tierLabel}</td><td className="num">{r.items}</td><td className="num">{r.signals}</td><td className="num">{r.trades}</td></tr>))}
+          </PagedTable>
+        </Pane>
+        <Pane title="Automatic rule tuning">
+          <PagedList>
+            {lr.tuned.length === 0 && <li className="muted">No automatic changes yet. The system only tunes after enough closed trades, one small step at a time, inside fixed limits, and every change is saved as a rules version.</li>}
+            {lr.tuned.map((t: any) => (<li key={t.id}><span className="mono">{fmtIST(t.created_at)}</span> · {t.note}</li>))}
+          </PagedList>
         </Pane>
       </div>
 

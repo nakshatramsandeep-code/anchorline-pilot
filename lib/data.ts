@@ -46,6 +46,25 @@ export async function costs() {
 }
 
 export async function scansLog() { return q<any>("SELECT * FROM scans ORDER BY id DESC LIMIT 14"); }
+export async function learning() {
+  try {
+    const { learnTable, shadowSummary, tuneLog } = await import("./learn");
+    const [stats, shadow, tuned] = await Promise.all([learnTable(), shadowSummary(), tuneLog()]);
+    return { stats, shadow, tuned };
+  } catch { return { stats: [] as any[], shadow: [] as any[], tuned: [] as any[] }; }
+}
+const TIER_SHORT: Record<number, string> = { 1: "Tier 1 · primary source", 2: "Tier 2 · financial press", 3: "Tier 3 · aggregator (needs a second report)", 0: "Not on the reliable list" };
+export async function reliabilityTable() {
+  try {
+    const { tierOf } = await import("./reliability");
+    const rows = await q<any>(`SELECT n.source_key, (array_agg(n.url ORDER BY n.fetched_at DESC))[1] AS url, count(*)::int AS items,
+        (SELECT count(*)::int FROM signals s JOIN news_items n2 ON n2.id = s.news_id WHERE n2.source_key = n.source_key) AS signals,
+        (SELECT count(*)::int FROM trades t WHERE t.source_key = n.source_key AND t.status <> 'failed') AS trades
+      FROM news_items n GROUP BY n.source_key ORDER BY items DESC`);
+    return rows.map((r: any) => { const t = tierOf(r.source_key, r.url); return { ...r, tier: t.tier, tierLabel: TIER_SHORT[t.tier] }; })
+      .sort((a: any, b: any) => (a.tier === 0 ? 9 : a.tier) - (b.tier === 0 ? 9 : b.tier) || b.items - a.items);
+  } catch { return [] as any[]; }
+}
 export async function sourcesTable() { return q<any>("SELECT * FROM sources ORDER BY n DESC, key"); }
 export async function decisionsLog(n = 40) { return q<any>("SELECT * FROM decisions ORDER BY id DESC LIMIT $1", [n]); }
 export async function emailsLog(n = 30) { return q<any>("SELECT id, direction, ts, from_addr, subject, classification, action_taken FROM emails ORDER BY id DESC LIMIT $1", [n]); }

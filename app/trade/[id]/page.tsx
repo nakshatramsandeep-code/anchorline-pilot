@@ -1,3 +1,4 @@
+import { tierOf } from "@/lib/reliability";
 import { notFound } from "next/navigation";
 import { tradeById } from "@/lib/data";
 import { getConfig } from "@/lib/config";
@@ -62,12 +63,18 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
         <div className="legend" style={{ paddingTop: 0 }}><span>Stop and target are set from the stock's own daily volatility. The stop moves up (never down) once the trade is in profit. Orders are placed at the broker when the trade opens.</span></div>
       </Pane>
 
+      {t.memo && (
+        <Pane title="Investment memo (written when the trade was placed)">
+          <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.65, padding: "4px 18px 14px", fontSize: 13 }}>{t.memo}</div>
+        </Pane>
+      )}
+
       <div className="split even">
         <Pane title="Why the system bought">
           <ul className="list">
             <li>{t.reason}</li>
             <li className="muted">Event: <b>{t.event_type}</b> · confidence {(t.confidence * 100).toFixed(0)}% · materiality {t.materiality ?? "-"}/10</li>
-            <li>News: {t.headline}<div className="mono"><a href={t.source_url} target="_blank" rel="noreferrer">{t.source_url}</a></div><div className="muted mono">Source: {t.source_name ?? t.source_key} · trust at entry {(t.trust_at_entry * 100).toFixed(0)}% · published {t.news_published_at ? fmtIST(t.news_published_at) : "-"}</div></li>
+            <li>News: {t.headline}<div className="mono"><a href={t.source_url} target="_blank" rel="noreferrer">{t.source_url}</a></div><div className="muted mono">Source: {t.source_name ?? t.source_key} ({tierOf(t.source_key, t.source_url).label}) · trust at entry {(t.trust_at_entry * 100).toFixed(0)}% · published {t.news_published_at ? fmtIST(t.news_published_at) : "-"}</div></li>
           </ul>
         </Pane>
         <Pane title="Trade statistics">
