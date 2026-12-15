@@ -19,7 +19,7 @@ export default async function Anand() {
       <Title h="How the portfolio is doing" sub={`$100,000 practice account · no real money · updated ${o.lastUpdate ? fmtIST(o.lastUpdate) : "When trading starts"}`} />
       <div className="metrics">
         <Metric k="Portfolio value" v={money(o.equity)} f={<><Money n={gain} /> · <Pct n={o.ret} /></>} />
-        <Metric k="Completed trades" v={`${o.closed.length} / 20`} f={winRate == null ? "No closed trades yet" : `${winRate.toFixed(0)}% profitable`} />
+        <Metric k="Completed trades" v={o.closed.length} f={winRate == null ? "No closed trades yet" : `${winRate.toFixed(0)}% profitable`} />
         <Metric k="Capital in market" v={`${deployed.toFixed(0)}%`} f={`${o.open.length} open · rest in cash`} />
         <Metric k="Realised P&L" v={<Money n={o.realised} />} f="From sold positions" />
       </div>

@@ -20,7 +20,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <div className="chip">Return <b className={h.ret >= 0 ? "up" : "down"}>{pct(h.ret)}</b></div>
               <div className="chip">Cash <b>{money(h.cash, 0)}</b></div>
               <div className="chip">Open <b>{h.open}</b></div>
-              <div className="chip">Completed <b>{h.closed} / 20</b></div>
+              <div className="chip">Completed <b>{h.closed}</b></div>
               <div className="chip acct">Account <b>Alpaca paper</b></div>
               <div className="grow" />
               <CmdSearch tickers={tk.map((t: any) => t.ticker)} />

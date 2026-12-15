@@ -15,7 +15,7 @@ export default async function Karthik() {
       <div className="metrics">
         <Metric k="Portfolio value" v={money(o.equity)} f={<><Money n={o.equity - 100000} /> · <Pct n={o.ret} /></>} />
         <Metric k="Cash" v={money(o.cash)} f={`${((o.cash / o.equity) * 100).toFixed(1)}% of portfolio`} />
-        <Metric k="Completed trades" v={`${o.closed.length} / 20`} f={`${o.wins} profitable · realised ${money(o.realised)}`} />
+        <Metric k="Completed trades" v={o.closed.length} f={`${o.wins} profitable · realised ${money(o.realised)}`} />
         <Metric k="Open positions" v={o.open.length} f={`${money(o.positionsValue, 0)} invested`} />
       </div>
       <div className="metrics">
