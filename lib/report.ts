@@ -19,8 +19,11 @@ function toHtml(lines: string[]): string {
 }
 
 export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subject: string; text: string; html: string; traded: number }> {
-  const last = await q<{ t: string | null }>("SELECT max(ran_at) t FROM job_runs WHERE key LIKE 'report:%'");
-  const since = last[0]?.t ?? `${PILOT_START}T00:00:00Z`;
+  // The report window starts at the previous day's report. Today's own claim row is written before this runs, so it must be excluded
+  // (otherwise the window is empty and the report claims nothing was read). First report: the last 24 hours.
+  const last = await q<{ t: string | null }>("SELECT max(ran_at) t FROM job_runs WHERE key LIKE 'report:%' AND key <> $1", [`report:${reportDate}`]);
+  const dayAgo = new Date(Date.now() - 24 * 3600e3).toISOString();
+  const since = last[0]?.t ? new Date(Math.min(new Date(last[0].t).getTime(), Date.now() - 6 * 3600e3)).toISOString() : dayAgo;
   const equity = ctx.equity;
   const lastEq = Number(ctx.account.last_equity || equity);
 
