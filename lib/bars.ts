@@ -56,5 +56,5 @@ export function nearestIndex(bars: Bar[], iso: string | Date | null | undefined)
 // Choose a bar size that keeps the chart readable for the time span.
 export function timeframeFor(startISO: string, endISO?: string): string {
   const span = (new Date(endISO ?? Date.now()).getTime() - new Date(startISO).getTime()) / 86400e3;
-  return span <= 3.5 ? "5Min" : span <= 8 ? "15Min" : "1Hour";
+  return span <= 3.5 ? "5Min" : span <= 9 ? "15Min" : "1Hour";
 }
