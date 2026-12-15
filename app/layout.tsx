@@ -4,7 +4,7 @@ import { Rail, CmdSearch } from "@/components/Shell";
 import { headerStats, tradedTickers } from "@/lib/data";
 import { money, pct } from "@/lib/time";
 
-export const metadata = { title: "📈 Anchorline Capital: News-Driven Pilot", description: "Paper-trading pilot dashboard (not investment advice)" };
+export const metadata = { title: "Anchorline Capital: News-Driven Pilot", description: "Paper-trading pilot dashboard (not investment advice)" };
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {

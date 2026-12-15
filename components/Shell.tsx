@@ -21,7 +21,7 @@ export function Rail() {
   ];
   return (
     <aside className="rail">
-      <div className="logo" aria-label="Anchorline Capital">📈</div>
+      <div className="logo">A</div>
       {items.map((i) => (
         <a key={i.href} href={i.href} className={`ico ${i.on ? "on" : ""}`} aria-label={i.label}>
           {i.icon}<span className="tip">{i.label}</span>
