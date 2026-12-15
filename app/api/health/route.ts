@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   const step = async (name: string, fn: () => Promise<unknown>) => { try { out[name] = await fn(); } catch (e: any) { out[name] = `FAIL: ${e.message}`.slice(0, 300); } };
   const env = ["DATABASE_URL", "ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "ALPACA_BASE_URL", "GEMINI_API_KEY", "RESEND_API_KEY", "MAIL_FROM", "REPORT_TO", "CRON_SECRET"];
   out.env = Object.fromEntries(env.map((k) => [k, !!process.env[k]]));
-  out.addresses = { MAIL_FROM: process.env.MAIL_FROM, REPORT_TO: process.env.REPORT_TO, ALLOWED_SENDERS: process.env.ALLOWED_SENDERS ?? "(defaults to REPORT_TO)" };
+  out.addresses = { MAIL_FROM: process.env.MAIL_FROM, REPORT_TO: process.env.REPORT_TO, ALLOWED_SENDERS: process.env.ALLOWED_SENDERS ?? "(defaults to REPORT_TO)", INBOUND_ADDRESS: process.env.INBOUND_ADDRESS };
   await step("db", async () => { await ensureSchema(); const r = await q("SELECT count(*)::int n FROM families"); return `ok, families=${r[0].n}`; });
   await step("config", async () => { const c = await getConfig(); return `ok, version ${c.id}`; });
   await step("alpaca", async () => {
@@ -72,6 +72,16 @@ export async function GET(req: NextRequest) {
     const seen = new Set(known.map((k: any) => k.provider_id));
     return (j.data?.data ?? j.data ?? []).map((m: any) => `${String(m.created_at).slice(0, 19)} from=${JSON.stringify(m.from)} to=${JSON.stringify(m.to)} subject="${String(m.subject).slice(0, 50)}" stored=${seen.has(m.id)}`);
   });
+  // ?inbound_test=1 sends a message from the system to its own inbound address, to prove mail is received (it is logged and ignored: the sender is not the authorised one).
+  if (req.nextUrl.searchParams.get("inbound_test") === "1") {
+    await step("inbound_test", async () => {
+      const { inboundAddress } = await import("@/lib/email");
+      const to = inboundAddress();
+      if (!to) return "INBOUND_ADDRESS is not set";
+      const id = await sendEmail({ to, subject: "Inbound self-test " + new Date().toISOString().slice(11, 19), text: "Self-test from the Anchorline system. No action needed.", html: "<p>Self-test from the Anchorline system. No action needed.</p>" });
+      return `sent to ${to} id=${id}`;
+    });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }

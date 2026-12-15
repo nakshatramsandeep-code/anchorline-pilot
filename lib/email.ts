@@ -9,6 +9,8 @@ const key = () => { const k = process.env.RESEND_API_KEY; if (!k) throw new Erro
 export const reportTo = () => process.env.REPORT_TO || "squad_1@pg27.mesaschool.co";
 const allowed = () => (process.env.ALLOWED_SENDERS || reportTo()).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const addrOf = (s: string) => ((s || "").match(/<([^>]+)>/)?.[1] ?? s ?? "").trim().toLowerCase();
+// The address the system reads mail at. A Resend-provided *.resend.app address needs no DNS records; replies to the reports go there too.
+export const inboundAddress = () => addrOf(process.env.INBOUND_ADDRESS || "");
 
 export async function sendEmail(o: { to?: string; subject: string; html: string; text: string }): Promise<string | null> {
   const to = o.to || reportTo();
@@ -17,7 +19,7 @@ export async function sendEmail(o: { to?: string; subject: string; html: string;
   const res = await fetch(`${RESEND}/emails`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject: o.subject, html: o.html, text: o.text }),
+    body: JSON.stringify({ from, to: [to], subject: o.subject, html: o.html, text: o.text, ...(inboundAddress() ? { reply_to: inboundAddress() } : {}) }),
   });
   const body = await res.text();
   if (!res.ok) throw new Error(`Resend send ${res.status}: ${body.slice(0, 300)}`);
@@ -41,14 +43,14 @@ export async function processInbox(): Promise<{ seen: number; handled: number; e
   } catch (e: any) { return { seen: 0, handled: 0, error: e.message }; }
 
   let handled = 0;
-  const mine = addrOf(process.env.MAIL_FROM || "");
+  const mine = new Set([inboundAddress(), addrOf(process.env.MAIL_FROM || "")].filter(Boolean));
   const notBefore = new Date(`${process.env.PILOT_START || "2026-12-14"}T00:00:00Z`).getTime() - 24 * 3600e3;
   for (const m of list.slice().reverse()) {
     const id = m.id as string;
     if (!id) continue;
     // The mailbox domain may hold unrelated mail: only consider mail sent to this system's address, from the pilot period on.
     const toList = (Array.isArray(m.to) ? m.to : [m.to]).map((x: any) => addrOf(String(x ?? "")));
-    if (mine && toList.length && !toList.includes(mine)) continue;
+    if (mine.size && toList.length && !toList.some((a: string) => mine.has(a))) continue;
     if (m.created_at && new Date(m.created_at).getTime() < notBefore) continue;
     const exists = await q("SELECT 1 FROM emails WHERE direction='in' AND provider_id=$1", [id]);
     if (exists.length) continue;
