@@ -7,7 +7,7 @@ function mailAddr(): string {
   const m = f.match(/<([^>]+)>/);
   return (m ? m[1] : f) || "pilot@example.com";
 }
-const secUA = () => `AnchorlinePilot/1.0 (${mailAddr()})`;
+const secUA = () => `Anchorline Capital Pilot ${mailAddr()}`;
 const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -25,10 +25,14 @@ async function insertNews(n: { id: string; source_key: string; source_name: stri
   return r.length > 0;
 }
 
+const stats: Record<string, number | string> = {};
 async function ingestAlpaca(firstRun: boolean) {
   const start = new Date(Date.now() - 30 * 3600e3).toISOString();
   const items = await getNews(start, firstRun ? 4 : 1);
   let added = 0;
+  stats.alpaca_fetched = items.length;
+  stats.alpaca_with_universe = items.filter((n) => (n.symbols ?? []).some(inUniverse)).length;
+  stats.alpaca_sample_symbols = items.slice(0, 6).map((n) => (n.symbols ?? []).join("/")).join(" | ");
   const rows: Parameters<typeof insertNews>[0][] = [];
   const seen = new Set<string>();
   for (const n of items) {
@@ -66,7 +70,7 @@ async function getCikMap() {
 
 async function ingestEdgar() {
   const res = await fetch("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom", { headers: { "User-Agent": secUA() }, cache: "no-store" });
-  if (!res.ok) throw new Error(`EDGAR feed ${res.status}`);
+  if (!res.ok) throw new Error(`EDGAR feed ${res.status} ${(await res.text()).slice(0, 160).replace(/\s+/g, " ")}`);
   const xml = await res.text();
   const map = await getCikMap();
   let added = 0;
@@ -98,7 +102,7 @@ async function ingestEdgar() {
 export async function ingestNews() {
   const [{ c }] = await q<{ c: string }>("SELECT count(*)::text c FROM news_items");
   const first = Number(c) === 0;
-  const out: Record<string, number | string> = {};
+  const out: Record<string, number | string> = stats;
   try { out.alpaca = await ingestAlpaca(first); } catch (e: any) { out.alpaca = "error"; await log("error", `ingest alpaca: ${e.message}`); }
   try { out.edgar = await ingestEdgar(); } catch (e: any) { out.edgar = "error"; await log("error", `ingest edgar: ${e.message}`); }
   return out;
