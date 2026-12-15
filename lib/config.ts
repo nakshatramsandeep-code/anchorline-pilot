@@ -14,6 +14,10 @@ export type Config = {
   atr_target_mult: number;       // target distance = this x ATR% (limited by take_profit_pct, the ceiling)
   risk_per_trade_pct: number;    // max loss if the stop is hit, % of portfolio
   trail_after_r: number;         // move the stop to breakeven after a gain of this many stop-distances
+  trend_gate_pct: number;        // reject a stock trading more than this % below its 50-day average
+  max_sector_pct: number;        // most of the portfolio that may sit in one sector
+  max_heat_pct: number;          // total loss if every open stop were hit, % of portfolio
+  no_follow_through_exit: boolean; // cut a trade early when the news thesis is not playing out after a day
   min_confidence: number;
   min_materiality: number;
   max_prior_move_pct: number;    // skip if the stock already moved this much today (news likely priced in)
@@ -38,6 +42,10 @@ export const DEFAULT_CONFIG: Config = {
   atr_target_mult: 2.5,
   risk_per_trade_pct: 0.3,
   trail_after_r: 1,
+  trend_gate_pct: 5,
+  max_sector_pct: 30,
+  max_heat_pct: 3,
+  no_follow_through_exit: true,
   min_confidence: 0.6,
   min_materiality: 5,
   max_prior_move_pct: 4,
@@ -139,6 +147,7 @@ export function describeConfig(c: Config): string[] {
     `Max holding: ${c.max_hold_days} trading days (forced exits from day ${c.force_close_after_days})`,
     `Stop loss ${c.atr_stop_mult}x the stock's daily volatility (ATR), at most ${c.stop_loss_pct}%; take profit ${c.atr_target_mult}x ATR, at most ${c.take_profit_pct}%`,
     `Stop moves to breakeven after a gain of ${c.trail_after_r}x the stop distance, then trails the high; risk per trade at most ${c.risk_per_trade_pct}% of portfolio; protective orders are placed at the broker`,
+    `Portfolio risk: at most ${c.max_sector_pct}% in one sector, and all open stops together risk at most ${c.max_heat_pct}% of the portfolio; stocks more than ${c.trend_gate_pct}% below their 50-day average are skipped${c.no_follow_through_exit ? "; trades with no follow-through after a day are cut early" : ""}`,
     `Min confidence ${c.min_confidence}, max ${c.max_new_trades_per_day} new trades/day, max ${c.max_open_positions} open positions`,
     `Cash buffer ${c.cash_buffer_pct}%`,
     c.trading_paused ? "New entries: PAUSED" : "New entries: active",

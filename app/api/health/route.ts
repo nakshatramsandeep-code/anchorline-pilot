@@ -39,6 +39,13 @@ export async function GET(req: NextRequest) {
     const r = await fetch("https://api.resend.com/emails/receiving?limit=1", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
     return `HTTP ${r.status}`;
   });
+  // What Resend itself says happened to the most recent outgoing messages (delivered, bounced, suppressed ...).
+  await step("recent_sends", async () => {
+    const r = await fetch("https://api.resend.com/emails?limit=8", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) return `HTTP ${r.status} ${JSON.stringify(j).slice(0, 160)}`;
+    return (j.data ?? []).map((m: any) => `${String(m.created_at).slice(0, 19)} to=${JSON.stringify(m.to)} event=${m.last_event} subject="${String(m.subject).slice(0, 50)}"`);
+  });
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }

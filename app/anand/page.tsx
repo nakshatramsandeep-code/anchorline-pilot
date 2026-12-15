@@ -3,6 +3,7 @@ import { getBarsMulti } from "@/lib/bars";
 import { fmtIST, money } from "@/lib/time";
 import { EquityChart, Metric, Money, Pane, Pct, Pill, Spark, Ticker, Title } from "@/components/ui";
 
+import { PagedTable } from "@/components/Paged";
 export const dynamic = "force-dynamic";
 
 export default async function Anand() {
@@ -33,15 +34,12 @@ export default async function Anand() {
         </Pane>
       </div>
       <Pane title="Current positions" right={`${o.open.length} open`}>
-        <div className="tw"><table>
-          <thead><tr><th>Stock</th><th>8-day chart</th><th className="num">Qty</th><th className="num">Avg price</th><th className="num">Live price</th><th className="num">Invested</th><th className="num">Current value</th><th className="num">Returns</th><th>Why</th></tr></thead>
-          <tbody>
+        <PagedTable head={<tr><th>Stock</th><th>8-day chart</th><th className="num">Qty</th><th className="num">Avg price</th><th className="num">Live price</th><th className="num">Invested</th><th className="num">Current value</th><th className="num">Returns</th><th>Why</th></tr>}>
             {o.open.length === 0 && <tr><td colSpan={9} className="muted">No open positions. Everything is in cash.</td></tr>}
             {o.open.map((t: any) => (
               <tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td><td><Spark closes={(bars[t.ticker] ?? []).map((b) => b.c)} /></td>{(() => { const p = o.live[t.ticker]; return p ? (<><td className="num">{p.qty}</td><td className="num">{money(p.avg)}</td><td className="num">{money(p.price)}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td className="num"><Money n={p.pl} /><br /><Pct n={p.plPct} /></td></>) : (<><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">-</td><td className="num">-</td><td className="num">-</td><td className="num"><Pill s={t.status} /></td></>); })()}<td>{t.reason}</td></tr>
             ))}
-          </tbody>
-        </table></div>
+          </PagedTable>
       </Pane>
       <div className="foot">Practice-money exercise · not investment advice</div>
     </>

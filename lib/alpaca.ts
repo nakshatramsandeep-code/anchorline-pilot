@@ -51,7 +51,7 @@ export async function submitBracket(o: { symbol: string; qty: number; client_ord
 export const replaceOrder = (id: string, body: { stop_price?: string; limit_price?: string }) => call<Order>(`${base()}/v2/orders/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export const getOrderByClientId = (cid: string) => call<Order>(`${base()}/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(cid)}`);
 
-export type Snapshot = { latestTrade?: { p: number }; latestQuote?: { ap: number; bp: number }; dailyBar?: { o: number; c: number; v: number }; prevDailyBar?: { c: number } };
+export type Snapshot = { latestTrade?: { p: number; t?: string }; latestQuote?: { ap: number; bp: number; t?: string }; dailyBar?: { o: number; c: number; v: number }; prevDailyBar?: { c: number } };
 export async function getSnapshots(symbols: string[]): Promise<Record<string, Snapshot>> {
   if (!symbols.length) return {};
   return call(`${DATA}/v2/stocks/snapshots?symbols=${symbols.join(",")}&feed=iex`);

@@ -6,6 +6,7 @@ import { fmtIST, money } from "@/lib/time";
 import PriceChart, { Marker, Level } from "@/components/PriceChart";
 import { Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
 
+import { PagedTable } from "@/components/Paged";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
@@ -82,13 +83,10 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
       </div>
 
       <Pane title="Chart data for this trade" right={<><a href={`/api/trade/${t.id}/bars?format=csv`}>Download CSV</a> · <a href={`/api/trade/${t.id}/bars`}>JSON</a></>}>
-        <div className="tw" style={{ maxHeight: 380, overflowY: "auto" }}><table>
-          <thead><tr><th>Time (IST)</th><th className="num">Open</th><th className="num">High</th><th className="num">Low</th><th className="num">Close</th><th className="num">Volume (IEX)</th></tr></thead>
-          <tbody>
+        <PagedTable head={<tr><th>Time (IST)</th><th className="num">Open</th><th className="num">High</th><th className="num">Low</th><th className="num">Close</th><th className="num">Volume (IEX)</th></tr>}>
             {tableBars.length === 0 && <tr><td colSpan={6} className="muted">No bars returned for this window yet.</td></tr>}
             {tableBars.map((b) => (<tr key={b.t}><td className="mono">{fmtIST(b.t)}</td><td className="num">{b.o.toFixed(2)}</td><td className="num">{b.h.toFixed(2)}</td><td className="num">{b.l.toFixed(2)}</td><td className="num">{b.c.toFixed(2)}</td><td className="num">{b.v.toLocaleString()}</td></tr>))}
-          </tbody>
-        </table></div>
+          </PagedTable>
         <div className="legend" style={{ padding: "10px 18px" }}><span>Showing bars from entry{closed ? " to exit" : " to now"}. {tableBars.length} rows. Download the CSV for the full window including the lead-up to the news.</span></div>
       </Pane>
       <Ticker t={t.ticker} sub="See the full stock chart" />

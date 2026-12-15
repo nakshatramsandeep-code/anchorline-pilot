@@ -8,6 +8,7 @@ import { fmtIST, money } from "@/lib/time";
 import PriceChart, { Marker } from "@/components/PriceChart";
 import { Metric, Money, Pane, Pct, Pill, Title } from "@/components/ui";
 
+import { PagedTable, PagedList } from "@/components/Paged";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
@@ -54,16 +55,13 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
       </Pane>
       <div className="split even">
         <Pane title="Our trades in this stock">
-          <div className="tw"><table>
-            <thead><tr><th>Trade</th><th>Status</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th></tr></thead>
-            <tbody>
+          <PagedTable head={<tr><th>Trade</th><th>Status</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th></tr>}>
               {trades.length === 0 && <tr><td colSpan={5} className="muted">No trades yet.</td></tr>}
               {trades.map((t: any) => (<tr key={t.id}><td><a href={`/trade/${t.id}`}>#{t.id}</a><div className="muted mono">{fmtIST(t.opened_at ?? t.created_at)}</div></td><td><Pill s={t.status} /></td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">{t.exit_price ? money(t.exit_price) : "-"}</td><td className="num">{t.pnl != null ? <Money n={t.pnl} /> : "-"}</td></tr>))}
-            </tbody>
-          </table></div>
+            </PagedTable>
         </Pane>
         <Pane title="Recent news and what the system made of it">
-          <ul className="list">
+          <PagedList>
             {news.length === 0 && <li className="muted">No news captured for this stock yet.</li>}
             {news.map((n: any) => (
               <li key={n.id}>
@@ -71,7 +69,7 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
                 <div className="muted mono">{n.source_name} · {fmtIST(n.published_at)}{n.direction ? ` · ${n.direction} ${(n.confidence * 100).toFixed(0)}% (materiality ${n.materiality}/10) → ${n.status}${n.status_reason ? `: ${n.status_reason}` : ""}` : " · no signal"}</div>
               </li>
             ))}
-          </ul>
+          </PagedList>
         </Pane>
       </div>
     </>

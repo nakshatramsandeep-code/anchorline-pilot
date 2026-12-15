@@ -5,6 +5,8 @@ import { checkUrl } from "./news";
 import { sectorOf, inUniverse } from "./universe";
 import { etParts, hm } from "./time";
 import { getTA, levels, TA } from "./ta";
+import { tierOf, corroborated, dataProblem } from "./reliability";
+import { featuresOf, loadStats, adjustFor, applyEvidence, recordShadow, buildMemo, Features } from "./learn";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,6 +55,8 @@ async function learnTrade(t: any, retPct: number, final: boolean) {
     [t.source_key, d, prev == null ? 1 - s : -d, prev == null ? 1 : 0, win, loss],
   );
   await q("UPDATE trades SET learn_s=$2 WHERE id=$1", [t.id, s]);
+  await applyEvidence(t.features, s, prev).catch((e) => log("warn", `feature learning: ${e.message}`));
+  if (final) await q("UPDATE trades SET mfe_pct = GREATEST(coalesce(mfe_pct, 0), $2::float8), mae_pct = LEAST(coalesce(mae_pct, 0), $2::float8) WHERE id=$1", [t.id, retPct]).catch(() => {});
 }
 const learn = (t: any, retPct: number) => learnTrade(t, retPct, true);
 
@@ -166,7 +170,8 @@ async function manageTrail(t: any, pos: A.Position | undefined, ctx: Ctx) {
   if (!pos || !t.entry_price) return;
   const price = Number(pos.current_price), entry = Number(t.entry_price);
   const hwm = Math.max(Number(t.hwm_price ?? entry), price);
-  if (hwm > Number(t.hwm_price ?? 0)) await q("UPDATE trades SET hwm_price=$2 WHERE id=$1", [t.id, hwm]);
+  const lwm = Math.min(Number(t.lwm_price ?? entry), price);
+  await q("UPDATE trades SET hwm_price=$2, lwm_price=$3, mfe_pct=$4, mae_pct=$5 WHERE id=$1", [t.id, hwm, lwm, (hwm / entry - 1) * 100, (lwm / entry - 1) * 100]);
   const stopPct = Number(t.stop_pct ?? ctx.cfg.stop_loss_pct);
   const stop = Number(t.stop_price ?? entry * (1 - stopPct / 100));
   const gain = (hwm / entry - 1) * 100;
@@ -203,6 +208,8 @@ async function exitReason(t: any, ctx: Ctx, pos: A.Position | undefined, liquida
   } else if (price <= stopPx * 0.99) {
     return `stop breached ($${price.toFixed(2)} well below stop $${stopPx.toFixed(2)}) but the broker order has not filled: closing at market`;
   }
+  if (cfg.no_follow_through_exit && held >= 1 && ctx.etMin >= hm(10, 30) && ret <= -0.3 && Number(t.mfe_pct ?? 0) < 0.5)
+    return `no follow-through: the stock never moved our way (best +${Number(t.mfe_pct ?? 0).toFixed(2)}%) and is ${ret.toFixed(2)}% after ${held} day(s), so the news thesis is not playing out; cutting early instead of waiting for the stop`;
   if (held >= cfg.force_close_after_days && ctx.etMin >= hm(15, 0)) return `time stop: day ${held} of max ${cfg.max_hold_days}, closing before the deadline`;
   if (Number(pos.market_value) > (cfg.max_position_pct / 100) * ctx.equity) return `position above ${cfg.max_position_pct}% cap`;
   const adverse = await q<any>(
@@ -289,7 +296,12 @@ export async function decide(ctx: Ctx) {
   const [{ c: todayCount }] = await q<{ c: string }>(
     "SELECT count(*)::text c FROM trades WHERE status <> 'failed' AND (created_at AT TIME ZONE 'America/New_York')::date = $1::date", [ctx.etDate]);
   let tradesToday = Number(todayCount);
-  const openTrades = await q<any>("SELECT ticker, qty, entry_price FROM trades WHERE status IN ('entering','open','exiting')");
+  const openTrades = await q<any>("SELECT ticker, qty, entry_price, size_value, stop_pct, stop_price FROM trades WHERE status IN ('entering','open','exiting')");
+  const riskOf = (t: any) => (t.entry_price && t.stop_price ? Math.max(0, (Number(t.entry_price) - Number(t.stop_price)) * Number(t.qty)) : Number(t.size_value ?? 0) * Number(t.stop_pct ?? cfg.stop_loss_pct) / 100);
+  let heat = openTrades.reduce((a, t) => a + riskOf(t), 0);
+  const sectorVal = new Map<string, number>();
+  for (const p of ctx.positions) sectorVal.set(sectorOf(p.symbol), (sectorVal.get(sectorOf(p.symbol)) ?? 0) + Math.abs(Number(p.market_value)));
+  const stats = await loadStats().catch(() => new Map());
   let openCount = openTrades.length;
   let cash = Number(ctx.account.cash);
   let gross = ctx.positions.reduce((s, p) => s + Math.abs(Number(p.market_value)), 0);
@@ -304,9 +316,16 @@ export async function decide(ctx: Ctx) {
   for (const s of ranked.slice(0, 15)) {
     res.considered++;
     const ta = await getTA(s.ticker, ctx.etDate).catch(() => null);
+    const px0 = snaps[s.ticker]?.latestTrade?.p;
+    const prevClose = snaps[s.ticker]?.prevDailyBar?.c;
+    const features: Features = px0
+      ? featuresOf({ eventType: s.event_type ?? "", headline: s.headline, sector: sectorOf(s.ticker), ta, price: px0, dayMovePct: prevClose ? (px0 / prevClose - 1) * 100 : null,
+          newsAgeMin: (Date.now() - new Date(s.published_at).getTime()) / 60e3, confidence: s.confidence, etMin: ctx.etMin })
+      : {};
     const verdict = await gate(s, cfg, snaps[s.ticker], heldSymbols, ta);
     if (!verdict.ok) {
       if (verdict.permanent) {
+        await recordShadow({ signalId: s.id, ticker: s.ticker, reason: verdict.reason, price0: px0, features }).catch(() => {});
         await q("UPDATE signals SET status='rejected', status_reason=$2 WHERE id=$1", [s.id, verdict.reason]);
         await q("INSERT INTO decisions(ticker, signal_id, outcome, reason) VALUES ($1,$2,'rejected',$3)", [s.ticker, s.id, verdict.reason]);
         res.rejected++;
@@ -318,11 +337,19 @@ export async function decide(ctx: Ctx) {
     if (openCount >= cfg.max_open_positions) { res.deferred++; res.note = "max open positions reached"; break; }
     const snap = snaps[s.ticker]!;
     const px = snap.latestQuote?.ap || snap.latestTrade!.p;
+    const adj = adjustFor(features, stats);
+    if (adj.block) {
+      const why = `${adj.block}`;
+      await q("UPDATE signals SET status='rejected', status_reason=$2 WHERE id=$1", [s.id, why]);
+      await q("INSERT INTO decisions(ticker, signal_id, outcome, reason) VALUES ($1,$2,'rejected',$3)", [s.ticker, s.id, why]);
+      await recordShadow({ signalId: s.id, ticker: s.ticker, reason: why, price0: px0, features }).catch(() => {});
+      res.rejected++; continue;
+    }
     const scale = Math.min(1, Math.max(0.25, (0.4 + 0.6 * s.confidence) * (0.5 + s.trust)));
     // Volatility: stop and target come from the stock's own daily range; calmer stocks get tighter levels, wilder stocks a smaller position.
     const L = levels(ta?.atrPct ?? null, cfg);
     const volScale = ta ? Math.min(1, Math.max(0.4, 2 / ta.atrPct)) : 1;
-    let value = (cfg.target_position_pct / 100) * ctx.equity * scale * volScale;
+    let value = (cfg.target_position_pct / 100) * ctx.equity * scale * volScale * adj.mult;   // adj.mult: bounded +/-25% from what our own trades taught us
     value = Math.min(value, (cfg.risk_per_trade_pct / 100) * ctx.equity / (L.stopPct / 100));   // a stop-out costs at most risk_per_trade_pct of the portfolio
     value = Math.min(value, (cfg.max_position_pct / 100) * ctx.equity * 0.95);
     const maxByCash = cash - (cfg.cash_buffer_pct / 100) * ctx.equity;
@@ -332,13 +359,17 @@ export async function decide(ctx: Ctx) {
     if (qty < 1) { res.deferred++; res.note = "not enough free cash / exposure room"; continue; }
 
     const notional = qty * px;
+    const sector = sectorOf(s.ticker), secNow = sectorVal.get(sector) ?? 0;
+    if (((secNow + notional) / ctx.equity) * 100 > cfg.max_sector_pct) { res.deferred++; res.note = `${sector} sector limit (${cfg.max_sector_pct}% of the portfolio) reached`; continue; }
+    const newRisk = notional * (L.stopPct / 100);
+    if (((heat + newRisk) / ctx.equity) * 100 > cfg.max_heat_pct) { res.deferred++; res.note = `portfolio risk budget (${cfg.max_heat_pct}% if every stop were hit) is used up`; continue; }
     const stopPrice = Math.min(round2(px * (1 - L.stopPct / 100)), round2(px - 0.02));
     const targetPrice = Math.max(round2(px * (1 + L.targetPct / 100)), round2(px + 0.02));
     const ins = await q<{ id: number }>(
       `INSERT INTO trades(signal_id, ticker, status, qty, size_value, source_key, source_url, headline, event_type, reason, confidence, trust_at_entry,
-                          stop_pct, target_pct, stop_price, initial_stop_price, target_price, atr_pct)
-       VALUES ($1,$2,'entering',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16) RETURNING id`,
-      [s.id, s.ticker, qty, notional, s.source_key, s.url, s.headline, s.event_type, s.rationale, s.confidence, s.trust, L.stopPct, L.targetPct, stopPrice, targetPrice, ta?.atrPct ?? null],
+                          stop_pct, target_pct, stop_price, initial_stop_price, target_price, atr_pct, features)
+       VALUES ($1,$2,'entering',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17) RETURNING id`,
+      [s.id, s.ticker, qty, notional, s.source_key, s.url, s.headline, s.event_type, s.rationale, s.confidence, s.trust, L.stopPct, L.targetPct, stopPrice, targetPrice, ta?.atrPct ?? null, JSON.stringify(features)],
     );
     const tradeId = ins[0].id;
     await q("UPDATE signals SET status='traded', status_reason=$2 WHERE id=$1", [s.id, `trade #${tradeId}`]);
@@ -355,10 +386,21 @@ export async function decide(ctx: Ctx) {
           order = await A.submitOrder({ symbol: s.ticker, qty, side: "buy", client_order_id: cid });
         }
       }
-      await q("UPDATE trades SET entry_order_id=$2, bracket=$3 WHERE id=$1", [tradeId, order.id, bracket]);
+      let memo: string | null = null;
+      try {
+        memo = buildMemo({
+          ticker: s.ticker, sector, headline: s.headline, rationale: s.rationale, eventClass: features.event ?? "other", source: tierOf(s.source_key, s.url).host || s.source_key,
+          sourceTier: tierOf(s.source_key, s.url).label, trustPct: s.trust * 100, newsAgeMin: (Date.now() - new Date(s.published_at).getTime()) / 60e3,
+          confidence: s.confidence, materiality: s.materiality, ta, price: px, dayMovePct: prevClose ? (px / prevClose - 1) * 100 : null, qty, value: notional, equity: ctx.equity,
+          stopPct: L.stopPct, targetPct: L.targetPct, stopPrice, targetPrice, volScale, convictionScale: scale, learnedMult: adj.mult, learnedNotes: adj.notes,
+          sectorExposurePct: ((secNow + notional) / ctx.equity) * 100, riskUsd: newRisk, bracket, cfg,
+        });
+      } catch (e: any) { await log("warn", `memo ${s.ticker}: ${e.message}`); }
+      await q("UPDATE trades SET entry_order_id=$2, bracket=$3, memo=$4 WHERE id=$1", [tradeId, order.id, bracket, memo]);
       await q("INSERT INTO decisions(ticker, signal_id, outcome, reason) VALUES ($1,$2,'traded',$3)", [s.ticker, s.id,
-        `BUY ${qty} ${s.ticker} (~$${notional.toFixed(0)}, ${((notional / ctx.equity) * 100).toFixed(1)}% of portfolio). Stop $${stopPrice.toFixed(2)} (-${L.stopPct}%), target $${targetPrice.toFixed(2)} (+${L.targetPct}%)${ta ? `, daily volatility ${ta.atrPct.toFixed(1)}%` : ""}, ${bracket ? "protective orders placed at the broker" : "software stops"}. ${s.rationale}`]);
+        `BUY ${qty} ${s.ticker} (~$${notional.toFixed(0)}, ${((notional / ctx.equity) * 100).toFixed(1)}% of portfolio). Stop $${stopPrice.toFixed(2)} (-${L.stopPct}%), target $${targetPrice.toFixed(2)} (+${L.targetPct}%)${ta ? `, daily volatility ${ta.atrPct.toFixed(1)}%` : ""}, ${bracket ? "protective orders placed at the broker" : "software stops"}. ${s.rationale}${adj.mult !== 1 ? ` Sized x${adj.mult} from what our own trades have taught us.` : ""}`]);
       tradesToday++; openCount++; cash -= notional; gross += notional; heldSymbols.add(s.ticker); res.traded++;
+      sectorVal.set(sector, secNow + notional); heat += newRisk;
       await new Promise((r) => setTimeout(r, 1500));
       const fresh = (await q<any>("SELECT * FROM trades WHERE id=$1", [tradeId]))[0];
       await settleEntry(fresh, ctx).catch(() => {});
@@ -382,13 +424,17 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
   if (s.materiality < cfg.min_materiality) return bad(`materiality ${s.materiality}/10 below minimum ${cfg.min_materiality}`);
   if (s.srcN >= 5 && s.trust < 0.3) return bad(`source ${s.source_key} has low learned trust (${s.trust.toFixed(2)} after ${s.srcN} trades)`);
   if (held.has(s.ticker)) return bad(`already holding ${s.ticker}`);
+  const tier = tierOf(s.source_key, s.url);
+  if (tier.tier === 0) return bad(`publisher ${tier.host || s.source_key} is not on the reliable-sources list; no trade on an unverified outlet`);
   if (!snap?.latestTrade?.p) return bad("no price data available", false);
   const price = snap.latestTrade.p;
+  const dp = dataProblem(snap, ta);
+  if (dp) return bad(`market data not reliable: ${dp}`, false);
   if (price < 5) return bad(`price $${price} below $5 minimum`);
   const bid = snap.latestQuote?.bp, ask = snap.latestQuote?.ap;
   if (bid && ask && ask > 0 && (ask - bid) / ask > 0.01) return bad(`bid/ask spread too wide (${(((ask - bid) / ask) * 100).toFixed(2)}%)`, false);
   if (ta) {
-    if (ta.sma50 && price < ta.sma50 * 0.95) return bad(`downtrend: $${price.toFixed(2)} is more than 5% below its 50-day average ($${ta.sma50.toFixed(2)})`);
+    if (ta.sma50 && price < ta.sma50 * (1 - cfg.trend_gate_pct / 100)) return bad(`downtrend: $${price.toFixed(2)} is more than ${cfg.trend_gate_pct}% below its 50-day average ($${ta.sma50.toFixed(2)})`);
     if (ta.atrPct > 7) return bad(`too volatile: typical daily range ${ta.atrPct.toFixed(1)}% is above the pilot's 7% limit`);
     if (ta.rsi != null && ta.rsi > 80) return bad(`overbought: RSI ${ta.rsi.toFixed(0)} is above 80, chasing risk`, false);
     if (ta.sma20 && price > ta.sma20 * 1.15) return bad(`stretched: more than 15% above its 20-day average`, false);
@@ -398,6 +444,10 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
     const move = (price / prev - 1) * 100;
     if (move > cfg.max_prior_move_pct) return bad(`already up ${move.toFixed(1)}% today, news likely priced in`);
     if (move < -6) return bad(`down ${move.toFixed(1)}% today, price action contradicts the signal`);
+  }
+  if (tier.tier === 3) {
+    const c = await corroborated(s);
+    if (!c.ok) return bad(`${tier.host} is an aggregator: waiting for a second report from a more reliable outlet before trading`, false);
   }
   const chk = await checkUrl(s.url);
   await q("UPDATE news_items SET url_status=$2, url_checked_at=now() WHERE id=$1", [s.news_id, chk.status]);

@@ -1,3 +1,4 @@
+import { tierOf } from "./reliability";
 import { q, log } from "./db";
 import { gemini } from "./llm";
 import { LIMITS } from "./limits";
@@ -57,10 +58,14 @@ export async function judgeCallsToday(etDate: string): Promise<number> {
 export async function analyzeNews(limit: number, etDate: string): Promise<{ analyzed: number; signals: number; calls: number; capped: boolean }> {
   await q(`UPDATE news_items SET analyzed = true WHERE analyzed = false AND kind = 'news' AND published_at < now() - interval '${LIMITS.newsMaxAgeH} hours'`);
   await q("UPDATE news_items SET analyzed = true WHERE analyzed = false AND kind <> 'news'");
-  const rows = await q<any>(
-    "SELECT id, source_name, headline, summary, tickers, published_at FROM news_items WHERE analyzed = false AND kind = 'news' ORDER BY published_at DESC LIMIT $1",
+  const rows0 = await q<any>(
+    "SELECT id, source_key, url, source_name, headline, summary, tickers, published_at FROM news_items WHERE analyzed = false AND kind = 'news' ORDER BY published_at DESC LIMIT $1",
     [limit],
   );
+  // Reliable sources only: items from publishers that are not on the list are recorded but never judged or traded.
+  const unlisted = rows0.filter((r) => tierOf(r.source_key, r.url).tier === 0).map((r) => r.id);
+  if (unlisted.length) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1)", [unlisted]);
+  const rows = rows0.filter((r) => !unlisted.includes(r.id));
   const ctxRows = await q<any>("SELECT headline, published_at FROM news_items WHERE kind='context' AND published_at > now() - interval '7 days' ORDER BY published_at DESC LIMIT 4");
   const context = ctxRows.map((c) => `${c.published_at.toISOString?.() ?? c.published_at}: ${c.headline}`);
   let calls = await judgeCallsToday(etDate);

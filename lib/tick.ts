@@ -6,6 +6,7 @@ import { Ctx, decide, monitor, snapshotEquity, PILOT_END, PILOT_START } from "./
 import { processInbox } from "./email";
 import { sendDailyReport } from "./report";
 import { etParts, hm } from "./time";
+import { resolveShadows, tuneParams } from "./learn";
 
 // One tick = look at the clock and do whatever is due. Safe to run late, twice, or concurrently (locked + idempotent).
 export async function runTick(force: string[] = []) {
@@ -30,6 +31,8 @@ export async function runTick(force: string[] = []) {
 
     // 4. trading
     out.monitor = await monitor(ctx);
+    // learning that must never get in the way of trading: check turned-down trades against what happened, and tune within bounds
+    try { out.learn = { shadows: await resolveShadows(), tuned: await tuneParams() }; } catch (e: any) { await log("warn", `learning: ${e.message}`); }
     if (cfg.trading_paused === false) out.decide = await decide(ctx);
     else out.decide = { note: "entries paused by instruction" };
     // refresh positions after any orders for the equity record
