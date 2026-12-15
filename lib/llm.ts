@@ -36,6 +36,8 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
   });
   let thinking = true;
   let lastErr: any;
+  const trail: string[] = [];
+  const note = (mm: string, st: number | string, t: string) => trail.push(`${mm}: ${st} ${String(t).replace(/\s+/g, " ").slice(0, 110)}`);
   for (let i = 0; i < 4; i++) {
     let res: Response, text: string;
     try {
@@ -43,7 +45,7 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
       text = await res.text();
     } catch (e: any) {
       // Network failure or timeout: try the next model, then back off.
-      lastErr = new Error(`Gemini request failed: ${e?.message ?? e}`);
+      lastErr = new Error(`Gemini request failed: ${e?.message ?? e}`); note(m, "network", e?.message ?? e);
       if (mi < order.length - 1) { mi++; m = order[mi]; thinking = true; i--; continue; }
       await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
       continue;
@@ -51,13 +53,13 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
     if (res.status === 400) {
       // Some models reject the "no thinking" setting; retry once without it, then move to the next model.
       if (thinking) { thinking = false; continue; }
-      lastErr = new Error(`Gemini 400 on ${m}: ${text.slice(0, 160)}`);
+      lastErr = new Error(`Gemini 400 on ${m}: ${text.slice(0, 160)}`); note(m, 400, text);
       if (mi < order.length - 1) { mi++; m = order[mi]; thinking = true; i--; continue; }
       throw lastErr;
     }
-    if ((res.status === 404 || /no longer available|not found|not supported/i.test(text)) && !res.ok && mi < order.length - 1) { mi++; m = order[mi]; lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 160)}`); i--; continue; }
+    if ((res.status === 404 || /no longer available|not found|not supported/i.test(text)) && !res.ok && mi < order.length - 1) { mi++; m = order[mi]; lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 160)}`); note(m, res.status, text); i--; continue; }
     if (res.status === 429 || res.status >= 500) {
-      lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`);
+      lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`); note(m, res.status, text);
       // Quota and overload limits are per model: move on to the next model in the chain instead of retrying the same one.
       if (mi < order.length - 1) { mi++; m = order[mi]; i--; continue; }
       await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
@@ -72,5 +74,5 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
     const out = data.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
     try { return JSON.parse(out) as T; } catch { lastErr = new Error("Gemini returned non-JSON output"); continue; }
   }
-  throw lastErr ?? new Error("Gemini failed");
+  throw new Error(`Gemini failed on every model. ${trail.join(" | ")}`.slice(0, 900));
 }
