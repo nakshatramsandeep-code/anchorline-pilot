@@ -1,6 +1,6 @@
 import { q, log } from "./db";
 import { getNews } from "./alpaca";
-import { inUniverse } from "./universe";
+import { inUniverse, UNIVERSE } from "./universe";
 
 function mailAddr(): string {
   const f = process.env.MAIL_FROM || "";
@@ -28,7 +28,7 @@ async function insertNews(n: { id: string; source_key: string; source_name: stri
 const stats: Record<string, number | string> = {};
 async function ingestAlpaca(firstRun: boolean) {
   const start = new Date(Date.now() - 30 * 3600e3).toISOString();
-  const items = await getNews(start, firstRun ? 4 : 1);
+  const items = await getNews(start, firstRun ? 4 : 2, Object.keys(UNIVERSE));
   let added = 0;
   stats.alpaca_fetched = items.length;
   stats.alpaca_with_universe = items.filter((n) => (n.symbols ?? []).some(inUniverse)).length;

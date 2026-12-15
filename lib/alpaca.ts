@@ -49,12 +49,12 @@ export async function getSnapshots(symbols: string[]): Promise<Record<string, Sn
 }
 
 export type AlpacaNews = { id: number; headline: string; summary: string; author: string; created_at: string; url: string | null; symbols: string[]; source: string };
-export async function getNews(startISO: string, pages = 1): Promise<AlpacaNews[]> {
+export async function getNews(startISO: string, pages = 1, symbols?: string[]): Promise<AlpacaNews[]> {
   const out: AlpacaNews[] = [];
   let token: string | undefined;
   for (let i = 0; i < pages; i++) {
     const r = await call<{ news: AlpacaNews[]; next_page_token?: string }>(
-      `${DATA}/v1beta1/news?start=${encodeURIComponent(startISO)}&limit=50&sort=desc&include_content=false${token ? `&page_token=${token}` : ""}`);
+      `${DATA}/v1beta1/news?start=${encodeURIComponent(startISO)}&limit=50&sort=desc&include_content=false${symbols?.length ? `&symbols=${symbols.join(",")}` : ""}${token ? `&page_token=${token}` : ""}`);
     out.push(...(r.news ?? []));
     token = r.next_page_token;
     if (!token) break;
