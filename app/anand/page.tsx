@@ -1,11 +1,14 @@
 import { overview } from "@/lib/data";
+import { getBarsMulti } from "@/lib/bars";
 import { fmtIST, money } from "@/lib/time";
-import { EquityChart, Metric, Money, Pane, Pct, Pill, Title } from "@/components/ui";
+import { EquityChart, Metric, Money, Pane, Pct, Pill, Spark, Ticker, Title } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function Anand() {
   const o = await overview();
+  const syms = [...new Set(o.open.map((t: any) => t.ticker))] as string[];
+  const bars = await getBarsMulti(syms, "1Hour", new Date(Date.now() - 8 * 86400e3).toISOString());
   const best = [...o.closed].sort((a, b) => b.pnl - a.pnl)[0];
   const worst = [...o.closed].sort((a, b) => a.pnl - b.pnl)[0];
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
@@ -33,11 +36,11 @@ export default async function Anand() {
       </div>
       <Pane title="Current positions" right={`${o.open.length} open`}>
         <div className="tw"><table>
-          <thead><tr><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Bought at</th><th>Why</th></tr></thead>
+          <thead><tr><th>Stock</th><th>8-day chart</th><th>Status</th><th className="num">Qty</th><th className="num">Bought at</th><th>Why</th></tr></thead>
           <tbody>
-            {o.open.length === 0 && <tr><td colSpan={5} className="muted">All cash. No open positions.</td></tr>}
+            {o.open.length === 0 && <tr><td colSpan={6} className="muted">All cash. No open positions.</td></tr>}
             {o.open.map((t: any) => (
-              <tr key={t.id}><td><b>{t.ticker}</b></td><td><Pill s={t.status} /></td><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td>{t.reason}</td></tr>
+              <tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td><td><Spark closes={(bars[t.ticker] ?? []).map((b) => b.c)} /></td><td><Pill s={t.status} /></td><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td>{t.reason}</td></tr>
             ))}
           </tbody>
         </table></div>

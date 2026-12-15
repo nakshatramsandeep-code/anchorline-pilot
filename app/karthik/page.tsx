@@ -1,7 +1,7 @@
 import { overview, costs, sourcesTable, decisionsLog, emailsLog, configHistory, recentErrors } from "@/lib/data";
 import { describeConfig } from "@/lib/config";
 import { fmtIST, money } from "@/lib/time";
-import { EquityChart, Metric, Money, Pane, Pct, Pill, Title } from "@/components/ui";
+import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export default async function Karthik() {
             <thead><tr><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Entry</th></tr></thead>
             <tbody>
               {o.open.length === 0 && <tr><td colSpan={4} className="muted">NONE.</td></tr>}
-              {o.open.map((t: any) => (<tr key={t.id}><td><b>{t.ticker}</b></td><td><Pill s={t.status} /></td><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td></tr>))}
+              {o.open.map((t: any) => (<tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td><td><Pill s={t.status} /></td><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td></tr>))}
             </tbody>
           </table></div>
         </Pane>
@@ -40,7 +40,7 @@ export default async function Karthik() {
 
       <Pane title="All trades" right={`${o.trades.length}`} id="trades">
         <div className="tw"><table>
-          <thead><tr><th>#</th><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th><th>Reason</th><th>News and link</th><th>Exit reason</th></tr></thead>
+          <thead><tr><th>Trade</th><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">P&amp;L</th><th>Reason</th><th>News and link</th><th>Exit reason</th></tr></thead>
           <tbody>
             {o.trades.length === 0 && <tr><td colSpan={10} className="muted">No trades yet.</td></tr>}
             {o.trades.map((t: any) => (
@@ -67,7 +67,7 @@ export default async function Karthik() {
             <thead><tr><th>When</th><th>Stock</th><th>Outcome</th><th>Reason</th></tr></thead>
             <tbody>
               {dec.length === 0 && <tr><td colSpan={4} className="muted">Nothing yet.</td></tr>}
-              {dec.map((d: any) => (<tr key={d.id}><td className="mono">{fmtIST(d.ts)}</td><td>{d.ticker}</td><td><Pill s={d.outcome} /></td><td>{d.reason}</td></tr>))}
+              {dec.map((d: any) => (<tr key={d.id}><td className="mono">{fmtIST(d.ts)}</td><td>{d.ticker ? <a href={`/stock/${d.ticker}`}>{d.ticker}</a> : ""}</td><td><Pill s={d.outcome} /></td><td>{d.reason}</td></tr>))}
             </tbody>
           </table></div>
         </Pane>

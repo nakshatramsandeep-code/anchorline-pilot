@@ -61,3 +61,5 @@ export async function getNews(startISO: string, pages = 1, symbols?: string[]): 
   }
   return out;
 }
+
+export const dataGet = <T>(path: string) => call<T>(`${DATA}${path}`);
