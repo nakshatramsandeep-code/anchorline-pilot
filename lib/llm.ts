@@ -41,7 +41,13 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
     const text = await res.text();
     if (res.status === 400 && thinking && /think/i.test(text)) { thinking = false; continue; }
     if ((res.status === 404 || /no longer available|not found|not supported/i.test(text)) && !res.ok && mi < order.length - 1) { mi++; m = order[mi]; lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 160)}`); i--; continue; }
-    if (res.status === 429 || res.status >= 500) { lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`); await new Promise((r) => setTimeout(r, 1500 * (i + 1))); continue; }
+    if (res.status === 429 || res.status >= 500) {
+      lastErr = new Error(`Gemini ${res.status}: ${text.slice(0, 200)}`);
+      // Quota and overload limits are per model: move on to the next model in the chain instead of retrying the same one.
+      if (mi < order.length - 1) { mi++; m = order[mi]; i--; continue; }
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      continue;
+    }
     if (!res.ok) throw new Error(`Gemini ${res.status}: ${text.slice(0, 400)}`);
     working = m;
     const data = JSON.parse(text);
