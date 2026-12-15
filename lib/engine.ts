@@ -386,5 +386,6 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
 
 export async function snapshotEquity(ctx: Ctx) {
   const pv = ctx.positions.reduce((s, p) => s + Number(p.market_value), 0);
-  await q("INSERT INTO equity_snapshots(equity, cash, positions_value) VALUES ($1,$2,$3)", [ctx.equity, Number(ctx.account.cash), pv]);
+  const inv = ctx.positions.reduce((s, p) => s + Number(p.cost_basis ?? Number(p.avg_entry_price) * Number(p.qty)), 0);
+  await q("INSERT INTO equity_snapshots(equity, cash, positions_value, invested) VALUES ($1,$2,$3,$4)", [ctx.equity, Number(ctx.account.cash), pv, inv]);
 }

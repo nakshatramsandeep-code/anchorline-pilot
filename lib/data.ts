@@ -1,16 +1,28 @@
 import { q, ensureSchema } from "./db";
 import { getConfig } from "./config";
+import { getLive } from "./live";
 
 export const START_EQUITY = 100000;
 
 export async function overview() {
   await ensureSchema();
-  const snaps = await q<any>("SELECT ts, equity, cash, positions_value FROM equity_snapshots ORDER BY ts");
+  const live = await getLive();
+  const snaps = await q<any>("SELECT ts, equity, cash, positions_value, invested FROM equity_snapshots ORDER BY ts");
   const latest = snaps[snaps.length - 1];
-  const equity = latest ? Number(latest.equity) : START_EQUITY;
-  const series: { ts: string; v: number; inv: number }[] = [];
+  const equity = live.ok ? live.equity : latest ? Number(latest.equity) : START_EQUITY;
+  const nowIso = live.ok ? live.at : (latest ? new Date(latest.ts).toISOString() : new Date().toISOString());
   const step = Math.max(1, Math.ceil(snaps.length / 300));
+  // Total account (cash + holdings): used by the family views.
+  const series: { ts: string; v: number; inv: number }[] = [];
   snaps.forEach((s, i) => { if (i % step === 0 || i === snaps.length - 1) series.push({ ts: new Date(s.ts).toISOString(), v: Number(s.equity), inv: Number(s.positions_value || 0) }); });
+  if (live.ok) series.push({ ts: nowIso, v: live.equity, inv: live.value });
+  // Holdings only (Groww style): what the open positions are worth against what they cost. Starts at the first buy.
+  const first = snaps.findIndex((s) => Number(s.positions_value || 0) > 0);
+  const hs = first < 0 ? [] : snaps.slice(Math.max(0, first - 1));
+  const hstep = Math.max(1, Math.ceil(hs.length / 300));
+  const hseries: { ts: string; v: number; inv: number }[] = [];
+  hs.forEach((s, i) => { if (i % hstep === 0 || i === hs.length - 1) hseries.push({ ts: new Date(s.ts).toISOString(), v: Number(s.positions_value || 0), inv: Number(s.invested ?? s.positions_value ?? 0) }); });
+  if (live.ok && (hseries.length || live.value > 0)) hseries.push({ ts: nowIso, v: live.value, inv: live.invested });
   const trades = await q<any>("SELECT * FROM trades WHERE status <> 'failed' ORDER BY id DESC");
   const closed = trades.filter((t) => t.status === "closed");
   const open = trades.filter((t) => ["entering", "open", "exiting"].includes(t.status));
@@ -18,8 +30,9 @@ export async function overview() {
   const realised = closed.reduce((s, t) => s + Number(t.pnl || 0), 0);
   const cfg = await getConfig();
   return {
-    equity, cash: latest ? Number(latest.cash) : START_EQUITY, positionsValue: latest ? Number(latest.positions_value) : 0,
-    lastUpdate: latest ? new Date(latest.ts).toISOString() : undefined, series, trades, closed, open, wins, realised, cfg,
+    equity, cash: live.ok ? live.cash : latest ? Number(latest.cash) : START_EQUITY, positionsValue: live.value, invested: live.invested,
+    unreal: live.unreal, unrealPct: live.unrealPct, dayPl: live.dayPl, live: live.pos, liveOk: live.ok,
+    lastUpdate: nowIso, series, hseries, trades, closed, open, wins, realised, cfg,
     ret: (equity / START_EQUITY - 1) * 100,
   };
 }
@@ -43,11 +56,10 @@ export async function family(id: number) { const r = await q<any>("SELECT * FROM
 
 export async function headerStats() {
   try {
-    const eq = await q<any>("SELECT ts, equity, cash FROM equity_snapshots ORDER BY ts DESC LIMIT 1");
+    const live = await getLive();
     const t = await q<any>("SELECT count(*) FILTER (WHERE status='closed')::int closed, count(*) FILTER (WHERE status IN ('entering','open','exiting'))::int open FROM trades");
-    const equity = eq.length ? Number(eq[0].equity) : START_EQUITY;
-    return { equity, cash: eq.length ? Number(eq[0].cash) : START_EQUITY, ret: (equity / START_EQUITY - 1) * 100, closed: t[0].closed as number, open: t[0].open as number, ts: eq.length ? new Date(eq[0].ts).toISOString() : null };
-  } catch { return { equity: START_EQUITY, cash: START_EQUITY, ret: 0, closed: 0, open: 0, ts: null }; }
+    return { value: live.value, invested: live.invested, cash: live.cash, ret: live.unrealPct, unreal: live.unreal, closed: t[0].closed as number, open: t[0].open as number, ts: live.at };
+  } catch { return { value: 0, invested: 0, cash: START_EQUITY, ret: 0, unreal: 0, closed: 0, open: 0, ts: null as string | null }; }
 }
 export async function tradeById(id: number) {
   const r = await q<any>(

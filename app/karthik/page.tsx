@@ -11,28 +11,28 @@ export default async function Karthik() {
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
   return (
     <>
-      <Title h="Full picture" sub={`Paper account only · every trade with its reason and source · last data ${o.lastUpdate ? fmtIST(o.lastUpdate) : "Not yet"}`} />
+      <Title h="Full picture" sub={`Paper account only · every trade with its reason and source · prices live · last read ${o.lastUpdate ? fmtIST(o.lastUpdate) : "not yet"}`} />
       <div className="metrics">
-        <Metric k="Portfolio value" v={money(o.equity)} f={<><Money n={o.equity - 100000} /> · <Pct n={o.ret} /></>} />
-        <Metric k="Cash" v={money(o.cash)} f={`${((o.cash / o.equity) * 100).toFixed(1)}% of portfolio`} />
+        <Metric k="Portfolio value" v={money(o.positionsValue)} f={o.invested > 0 ? <><Money n={o.unreal} /> · <Pct n={o.unrealPct} /> on invested</> : "Nothing invested yet"} />
+        <Metric k="Invested" v={money(o.invested)} f={<>today <Money n={o.dayPl} /></>} />
         <Metric k="Completed trades" v={o.closed.length} f={`${o.wins} profitable · realised ${money(o.realised)}`} />
-        <Metric k="Open positions" v={o.open.length} f={`${money(o.positionsValue, 0)} invested`} />
+        <Metric k="Open positions" v={o.open.length} f={`worth ${money(o.positionsValue, 0)} now`} />
       </div>
       <div className="metrics">
         <Metric k="Running cost, latest day" v={money(latestDay ? Number(latestDay.cost) : 0, 4)} f={latestDay ? `${String(latestDay.d).slice(0, 10)} · ${latestDay.calls} AI calls` : "No usage yet"} />
-        <Metric k="Running cost, total" v={money(c.total, 4)} f="AI usage · hosting on free tiers" />
+        <Metric k="Cash" v={money(o.cash)} f={`${o.equity ? ((o.cash / o.equity) * 100).toFixed(1) : 0}% of the $${Math.round(o.equity).toLocaleString("en-US")} account`} />
         <Metric k="Win rate" v={winRate == null ? "-" : `${winRate.toFixed(0)}%`} f={`${o.closed.length} closed`} />
         <Metric k="Rules version" v={`v${o.cfg.id}`} f={o.cfg.config.trading_paused ? "Entries paused" : "Entries active"} />
       </div>
 
       <div className="split">
-        <section className="pane"><EquityChart series={o.series} /></section>
+        <section className="pane"><EquityChart series={o.hseries} holdings title="Portfolio value" /></section>
         <Pane title="Open positions" right={`${o.open.length}`}>
           <div className="tw"><table>
-            <thead><tr><th>Stock</th><th>Status</th><th className="num">Qty</th><th className="num">Entry</th></tr></thead>
+            <thead><tr><th>Stock</th><th className="num">Qty</th><th className="num">Avg</th><th className="num">Live</th><th className="num">Invested</th><th className="num">Value</th><th className="num">Returns</th></tr></thead>
             <tbody>
-              {o.open.length === 0 && <tr><td colSpan={4} className="muted">NONE.</td></tr>}
-              {o.open.map((t: any) => (<tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td><td><Pill s={t.status} /></td><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td></tr>))}
+              {o.open.length === 0 && <tr><td colSpan={7} className="muted">No open positions.</td></tr>}
+              {o.open.map((t: any) => (<tr key={t.id}><td><Ticker t={t.ticker} sub={<a href={`/trade/${t.id}`}>trade #{t.id}</a>} /></td>{(() => { const p = o.live[t.ticker]; return p ? (<><td className="num">{p.qty}</td><td className="num">{money(p.avg)}</td><td className="num">{money(p.price)}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td className="num"><Money n={p.pl} /><br /><Pct n={p.plPct} /></td></>) : (<><td className="num">{t.qty}</td><td className="num">{t.entry_price ? money(t.entry_price) : "-"}</td><td className="num">-</td><td className="num">-</td><td className="num">-</td><td className="num"><Pill s={t.status} /></td></>); })()}</tr>))}
             </tbody>
           </table></div>
         </Pane>

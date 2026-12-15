@@ -31,7 +31,7 @@ export type Account = { equity: string; cash: string; last_equity: string; buyin
 export const getAccount = () => call<Account>(`${base()}/v2/account`);
 export const getClock = () => call<{ is_open: boolean; next_open: string; next_close: string; timestamp: string }>(`${base()}/v2/clock`);
 export const getCalendar = (start: string, end: string) => call<{ date: string; open: string; close: string }[]>(`${base()}/v2/calendar?start=${start}&end=${end}`);
-export type Position = { symbol: string; qty: string; avg_entry_price: string; current_price: string; market_value: string; unrealized_pl: string };
+export type Position = { symbol: string; qty: string; avg_entry_price: string; current_price: string; market_value: string; unrealized_pl: string; cost_basis?: string; unrealized_plpc?: string; unrealized_intraday_pl?: string };
 export const getPositions = () => call<Position[]>(`${base()}/v2/positions`);
 export type Order = { id: string; client_order_id: string; symbol: string; side: string; status: string; qty: string; filled_qty: string; filled_avg_price: string | null; filled_at: string | null; submitted_at: string; type?: string; order_class?: string; stop_price?: string | null; limit_price?: string | null; legs?: Order[] | null };
 export const getOrder = (id: string) => call<Order>(`${base()}/v2/orders/${id}`);

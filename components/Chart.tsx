@@ -9,7 +9,7 @@ const usd = (v: number) => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en
 const fmtT = (iso: string) =>
   new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date(iso)) + " IST";
 
-export default function Chart({ series, base = 100000, scale = 1, title = "Total balance" }: { series: P[]; base?: number; scale?: number; title?: string }) {
+export default function Chart({ series, base = 100000, scale = 1, title = "Total balance", holdings = false }: { series: P[]; base?: number; scale?: number; title?: string; holdings?: boolean }) {
   const [period, setPeriod] = useState("Max");
   const [mode, setMode] = useState<"value" | "return">("value");
   const [hi, setHi] = useState<number | null>(null);
@@ -26,21 +26,24 @@ export default function Chart({ series, base = 100000, scale = 1, title = "Total
 
   const b = base * scale;
   const W = 1000, H = 300, LH = 222, BTOP = 244;
+  // holdings: the line is what the open positions are worth, the reference is what they cost, return is on the invested amount.
+  const plotP = (d: { v: number; inv: number }) => (holdings ? (mode === "value" ? d.v : d.inv > 0 ? (d.v / d.inv - 1) * 100 : 0) : mode === "value" ? d.v : ((d.v - b) / b) * 100);
   const plot = (v: number) => (mode === "value" ? v : ((v - b) / b) * 100);
   const cur = data.length ? data[data.length - 1].v : b;
   const shown = hi != null && data[hi] ? data[hi] : null;
-  const val = shown ? shown.v : cur;
-  const from = period === "Max" ? b : data.length ? data[0].v : b;
+  const pt = shown ?? (data.length ? data[data.length - 1] : { ts: "", v: 0, inv: 0 });
+  const val = holdings ? pt.v : shown ? shown.v : cur;
+  const from = holdings ? pt.inv : period === "Max" ? b : data.length ? data[0].v : b;
   const chg = val - from, chgPct = from ? (chg / from) * 100 : 0;
 
-  const ys = data.map((d) => plot(d.v));
-  const ref = plot(from);
+  const ys = data.map((d) => plotP(d));
+  const ref = holdings ? (mode === "value" ? (data.length ? data[data.length - 1].inv : 0) : 0) : plot(from);
   const lo0 = Math.min(...ys, ref), hi0 = Math.max(...ys, ref);
   const span = hi0 - lo0 || (mode === "value" ? b * 0.004 : 0.2);
   const lo = lo0 - span * 0.2, top = hi0 + span * 0.2;
   const X = (i: number) => (data.length < 2 ? 0 : (i / (data.length - 1)) * W);
   const Y = (v: number) => LH - ((v - lo) / (top - lo)) * LH;
-  const line = data.map((d, i) => `${X(i).toFixed(2)},${Y(plot(d.v)).toFixed(2)}`).join(" ");
+  const line = data.map((d, i) => `${X(i).toFixed(2)},${Y(plotP(d)).toFixed(2)}`).join(" ");
   const maxInv = Math.max(...data.map((d) => d.inv), 1);
   const bw = data.length ? Math.max(2, (W / data.length) * 0.7) : 2;
 
@@ -61,10 +64,10 @@ export default function Chart({ series, base = 100000, scale = 1, title = "Total
       </div>
       <div className="chead">
         <div className="cval">{usd(val)}</div>
-        <div className="cchg"><span className={chg >= 0 ? "up" : "down"}>{chg >= 0 ? "▲ +" : "▼ "}{usd(chg)} ({chgPct >= 0 ? "+" : ""}{chgPct.toFixed(2)}%)</span><span>{shown ? fmtT(shown.ts) : period === "Max" ? "since start" : `past ${period}`}</span></div>
+        <div className="cchg"><span className={chg >= 0 ? "up" : "down"}>{chg >= 0 ? "▲ +" : "▼ "}{usd(chg)} ({chgPct >= 0 ? "+" : ""}{chgPct.toFixed(2)}%)</span><span>{shown ? fmtT(shown.ts) : holdings ? "on the amount invested" : period === "Max" ? "since start" : `past ${period}`}</span></div>
       </div>
       {data.length < 2 ? (
-        <div className="empty">The chart appears once the system has recorded a few data points.</div>
+        <div className="empty">The chart appears once the first position is open and a few data points are recorded.</div>
       ) : (
         <>
           <div className="chartbox">
@@ -77,15 +80,15 @@ export default function Chart({ series, base = 100000, scale = 1, title = "Total
             </svg>
             {hi != null && data[hi] && (
               <>
-                <div className="cdot" style={{ left: `${(X(hi) / W) * 100}%`, top: `${(Y(plot(data[hi].v)) / H) * 100}%` }} />
+                <div className="cdot" style={{ left: `${(X(hi) / W) * 100}%`, top: `${(Y(plotP(data[hi])) / H) * 100}%` }} />
                 <div className="ctag" style={{ left: `${Math.min(88, Math.max(12, (X(hi) / W) * 100))}%` }}>
-                  {mode === "value" ? usd(data[hi].v) : `${plot(data[hi].v).toFixed(2)}%`}<br /><span className="muted">Invested {usd(data[hi].inv)}</span>
+                  {mode === "value" ? usd(data[hi].v) : `${plotP(data[hi]).toFixed(2)}%`}<br /><span className="muted">Invested {usd(data[hi].inv)}</span>
                 </div>
               </>
             )}
           </div>
           <div className="cfoot"><span>{fmtT(data[0].ts)}</span><span>{fmtT(data[data.length - 1].ts)}</span></div>
-          <div className="legend" style={{ paddingTop: 8 }}><span><i style={{ background: "#fff" }} />Portfolio value</span><span><i style={{ background: "#2a2a2a", border: "1px solid #444" }} />Capital invested (bars)</span></div>
+          <div className="legend" style={{ paddingTop: 8 }}><span><i style={{ background: "#fff" }} />{holdings ? "Current value of holdings" : "Portfolio value"}</span>{holdings && <span><i style={{ background: "#3a3a3a" }} />Cost line (what was invested)</span>}<span><i style={{ background: "#2a2a2a", border: "1px solid #444" }} />Capital invested (bars)</span></div>
         </>
       )}
       <div className="periods">

@@ -53,6 +53,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS equity_snapshots (
      ts TIMESTAMPTZ NOT NULL DEFAULT now(), equity DOUBLE PRECISION NOT NULL, cash DOUBLE PRECISION,
      positions_value DOUBLE PRECISION)`,
+  `ALTER TABLE equity_snapshots ADD COLUMN IF NOT EXISTS invested DOUBLE PRECISION`,
   `CREATE INDEX IF NOT EXISTS equity_ts ON equity_snapshots(ts)`,
   `CREATE TABLE IF NOT EXISTS llm_calls (
      id SERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), purpose TEXT, model TEXT,
