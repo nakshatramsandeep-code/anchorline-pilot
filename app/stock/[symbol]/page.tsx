@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { tradesForTicker, newsForTicker } from "@/lib/data";
 import { getBars, timeframeFor } from "@/lib/bars";
 import { sectorOf, inUniverse } from "@/lib/universe";
+import { getTA, levels } from "@/lib/ta";
+import { getConfig } from "@/lib/config";
 import { fmtIST, money } from "@/lib/time";
 import PriceChart, { Marker } from "@/components/PriceChart";
 import { Metric, Money, Pane, Pct, Pill, Title } from "@/components/ui";
@@ -17,7 +19,9 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
   if (!/^[A-Z.]{1,6}$/.test(sym)) notFound();
   const start = new Date(Date.now() - 8 * 86400e3).toISOString();
   const tf = timeframeFor(start);
-  const [bars, trades, news] = await Promise.all([getBars(sym, tf, start), tradesForTicker(sym), newsForTicker(sym)]);
+  const todayET = etDate(new Date().toISOString());
+  const [bars, trades, news, ta, cfg] = await Promise.all([getBars(sym, tf, start), tradesForTicker(sym), newsForTicker(sym), getTA(sym, todayET).catch(() => null), getConfig()]);
+  const lv = levels(ta?.atrPct ?? null, cfg.config);
   if (!bars.length && !trades.length && !news.length && !inUniverse(sym)) notFound();
 
   const markers: Marker[] = [];
@@ -41,6 +45,8 @@ export default async function StockPage({ params }: { params: Promise<{ symbol: 
         <Metric k="Last price" v={last ? money(last.c) : "-"} f={last ? fmtIST(last.t) : "no data"} />
         <Metric k="Change vs prior session" v={<Pct n={dayChg} />} f={prevClose ? `prior close ${money(prevClose)}` : ""} />
         <Metric k="8-day range" v={lo && hi ? `${money(lo, 2)} – ${money(hi, 2)}` : "-"} f="low – high" />
+        <Metric k="Volatility (daily ATR)" v={ta ? `${ta.atrPct.toFixed(1)}%` : "-"} f={ta ? `Would use stop −${lv.stopPct}% / target +${lv.targetPct}%` : "not enough history"} />
+        <Metric k="Trend and momentum" v={ta?.rsi != null ? `RSI ${ta.rsi.toFixed(0)}` : "-"} f={ta?.sma50 ? `${((ta.price / ta.sma50 - 1) * 100).toFixed(1)}% vs 50-day average` : ta?.sma20 ? `${((ta.price / ta.sma20 - 1) * 100).toFixed(1)}% vs 20-day average` : ""} />
         <Metric k="Our trades in this stock" v={trades.length} f={trades.length ? <>Realised <Money n={totalPnl} />{open ? ` · position ${open.status}` : ""}</> : "none yet"} />
       </div>
       <Pane title={`${sym} price`} right={markers.length ? "Buys and sells marked on the chart" : "No trades in this stock yet"}>
