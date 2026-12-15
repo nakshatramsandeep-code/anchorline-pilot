@@ -61,6 +61,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS run_log (
      id SERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), level TEXT, msg TEXT)`,
   `ALTER TABLE news_items ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'news'`,
+  `ALTER TABLE news_items ADD COLUMN IF NOT EXISTS flag TEXT`,
   `CREATE TABLE IF NOT EXISTS scans (
      id SERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), et_date DATE NOT NULL, kind TEXT NOT NULL,
      added INT, analyzed INT, signals INT, calls INT, item_limit INT, note TEXT)`,

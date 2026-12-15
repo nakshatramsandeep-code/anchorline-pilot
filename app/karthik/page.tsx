@@ -86,11 +86,11 @@ export default async function Karthik() {
         <div className="tw"><table>
           <thead><tr><th>When</th><th>Type</th><th className="num">New items</th><th className="num">Read</th><th className="num">Signals</th><th className="num">AI calls</th><th>Note</th></tr></thead>
           <tbody>
-            {scans.length === 0 && <tr><td colSpan={7} className="muted">No scans yet. Scans run while the market is open (not in the first 5 or last 15 minutes), at most 10 a day, 25+ minutes apart.</td></tr>}
-            {scans.map((x: any) => (<tr key={x.id}><td className="mono">{fmtIST(x.ts)}</td><td>{x.kind === "premarket" ? "Pre-market" : "Session"}</td><td className="num">{x.added}</td><td className="num">{x.analyzed} / {x.item_limit}</td><td className="num">{x.signals}</td><td className="num">{x.calls}</td><td>{x.note}</td></tr>))}
+            {scans.length === 0 && <tr><td colSpan={7} className="muted">No scans yet. Scans run about once an hour around the clock (every 25+ minutes while the market is open), at most 40 a day.</td></tr>}
+            {scans.map((x: any) => (<tr key={x.id}><td className="mono">{fmtIST(x.ts)}</td><td>{x.kind === "session" ? "Market open" : "Off-hours"}</td><td className="num">{x.added}</td><td className="num">{x.analyzed} / {x.item_limit}</td><td className="num">{x.signals}</td><td className="num">{x.calls}</td><td>{x.note}</td></tr>))}
           </tbody>
         </table></div>
-        <div className="foot" style={{ paddingBottom: 14 }}>Sources: Alpaca news (Benzinga), SEC 8-K, PR Newswire (needs a ticker in the text), FDA (company must be named in the text), Federal Reserve (market context only, never a buy trigger). News older than 18 hours is dropped. AI judging is capped at 15 calls a day.</div>
+        <div className="foot" style={{ paddingBottom: 14 }}>Sources: Alpaca news (Benzinga), SEC 8-K, PR Newswire (needs a ticker in the text), FDA (company must be named in the text), Federal Reserve (market context only, never a buy trigger). News older than 18 hours is dropped. AI judging is capped at 40 calls a day. Text that looks like instructions aimed at an AI is blocked before any AI sees it and listed in the decisions log.</div>
       </Pane>
 
       <div className="split even">

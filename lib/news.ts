@@ -2,6 +2,7 @@ import { q, log } from "./db";
 import { getNews } from "./alpaca";
 import { inUniverse, UNIVERSE } from "./universe";
 import { LIMITS } from "./limits";
+import { clean, detect, safeUrl } from "./guard";
 
 function mailAddr(): string {
   const f = process.env.MAIL_FROM || "";
@@ -21,13 +22,23 @@ const fresh = (iso: string) => { const t = new Date(iso).getTime(); return Numbe
 type NewsRow = { id: string; source_key: string; source_name: string; headline: string; summary: string; url: string; tickers: string[]; published_at: string; kind?: "news" | "context" };
 
 async function insertNews(n: NewsRow) {
+  // Untrusted text: strip markup and hidden characters, and refuse non-web links.
+  n = { ...n, headline: clean(n.headline, 400), summary: clean(n.summary, 1200) };
+  if (!n.headline || !safeUrl(n.url)) return false;
   const dup = await q("SELECT 1 FROM news_items WHERE headline = $1 LIMIT 1", [n.headline]);
   if (dup.length) return false;
+  // Text that tries to instruct the system is stored (so it is visible and auditable) but never reaches the AI or a trade.
+  const f = detect(n.headline, n.summary);
   const r = await q(
-    `INSERT INTO news_items(id, source_key, source_name, headline, summary, url, tickers, published_at, kind)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING RETURNING id`,
-    [n.id, n.source_key, n.source_name, n.headline, n.summary, n.url, n.tickers, n.published_at, n.kind ?? "news"],
+    `INSERT INTO news_items(id, source_key, source_name, headline, summary, url, tickers, published_at, kind, analyzed, flag)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING RETURNING id`,
+    [n.id, n.source_key, n.source_name, n.headline, n.summary, n.url, n.tickers, n.published_at, n.kind ?? "news", f.flagged, f.flagged ? f.reasons.join("; ") : null],
   );
+  if (r.length && f.flagged) {
+    await q("INSERT INTO decisions(ticker, outcome, reason) VALUES ($1,'rejected',$2)", [n.tickers[0] ?? null, `Blocked possible prompt injection in news from ${n.source_name} ("${n.headline.slice(0, 80)}"): ${f.reasons.join("; ")}. Not analysed, no trade.`]);
+    await log("warn", `injection blocked in news ${n.id}: ${f.reasons.join("; ")}`);
+    return false;
+  }
   return r.length > 0;
 }
 async function insertMany(rows: NewsRow[]) {

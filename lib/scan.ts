@@ -3,7 +3,7 @@ import { LIMITS } from "./limits";
 import { ingestNews } from "./news";
 import { analyzeNews, judgeCallsToday } from "./analyze";
 import { hm } from "./time";
-import { PILOT_START } from "./engine";
+import { PILOT_START, PILOT_END } from "./engine";
 
 type Env = { isOpen: boolean; etDate: string; etMin: number; weekday: string };
 
@@ -20,29 +20,25 @@ async function isBehind(etDate: string): Promise<boolean> {
   return Number(c) < LIMITS.tradesPerDayPace * days;
 }
 
-// The news scan is rate-limited: market open, not in the first 5 / last 15 minutes of the session,
-// at most 10 scans a day, at least 25 minutes apart. One extra pre-market scan runs before the evening report
-// so the report can say what the system is watching. Every scan counts toward the same daily limits.
+// News is scanned about once an hour around the clock (every 25+ minutes while the market is open), so overnight and
+// pre-market news is already read and judged when the session opens. Limits: at most 40 scans a day, not in the first 5
+// or last 15 minutes of the session, and the AI judge is capped per day. Scans only run during the pilot (the day before it starts to its last day).
+const addDays = (d: string, n: number) => new Date(new Date(`${d}T12:00:00Z`).getTime() + n * 86400e3).toISOString().slice(0, 10);
+
 export async function maybeScan(env: Env, force = false) {
   const day = await q<any>("SELECT count(*)::int n, max(ts) last FROM scans WHERE et_date = $1::date", [env.etDate]);
   const scansToday = day[0].n as number;
   const last = day[0].last ? new Date(day[0].last).getTime() : null;
-  const gapOk = last == null || Date.now() - last >= LIMITS.minScanGapMin * 60e3;
-  const weekday = !["Sat", "Sun"].includes(env.weekday);
+  const gapMin = env.isOpen ? LIMITS.minScanGapMin : LIMITS.offHoursGapMin;
+  const gapOk = last == null || Date.now() - last >= gapMin * 60e3;
 
-  const inSession = env.isOpen && env.etMin >= hm(9, 30) + LIMITS.skipFirstMin && env.etMin < hm(16, 0) - LIMITS.skipLastMin;
-  let kind: "session" | "premarket" | null = null;
-  if (inSession) kind = "session";
-  else if (!env.isOpen && weekday && env.etMin >= hm(7, 0) && env.etMin < hm(9, 25)) {
-    const pre = await q("SELECT 1 FROM scans WHERE et_date=$1::date AND kind='premarket'", [env.etDate]);
-    if (!pre.length) kind = "premarket";
-  }
-  if (force && !kind) kind = "session";
-
-  if (!kind) return { ran: false, why: env.isOpen ? "inside the first 5 / last 15 minutes of the session" : "market closed" };
+  if (!force && (env.etDate < addDays(PILOT_START, -1) || env.etDate > PILOT_END)) return { ran: false, why: "outside the pilot window" };
+  const inEdge = env.isOpen && (env.etMin < hm(9, 30) + LIMITS.skipFirstMin || env.etMin >= hm(16, 0) - LIMITS.skipLastMin);
+  if (!force && inEdge) return { ran: false, why: "inside the first 5 / last 15 minutes of the session" };
   if (!force && scansToday >= LIMITS.maxScansPerDay) return { ran: false, why: `daily scan limit reached (${LIMITS.maxScansPerDay})` };
-  if (!force && !gapOk) return { ran: false, why: `last scan was under ${LIMITS.minScanGapMin} minutes ago` };
+  if (!force && !gapOk) return { ran: false, why: `last scan was under ${gapMin} minutes ago` };
 
+  const kind = env.isOpen ? "session" : "offhours";
   const behind = await isBehind(env.etDate);
   const limit = behind ? LIMITS.scanItemsBehind : LIMITS.scanItems;
   const added = await ingestNews();
