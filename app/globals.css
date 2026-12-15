@@ -1,0 +1,30 @@
+:root { --ink:#1b2430; --mute:#667085; --line:#e4e7ec; --bg:#f6f7f9; --card:#fff; --brand:#14305a; --up:#0e7a4b; --down:#b42318; }
+* { box-sizing: border-box; }
+body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:var(--ink); background:var(--bg); font-size:14px; line-height:1.45; }
+a { color:#1d4ed8; }
+header.top { background:var(--brand); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:24px; flex-wrap:wrap; }
+header.top .brand { font-weight:700; font-size:16px; }
+header.top nav a { color:#cfd9ea; text-decoration:none; margin-right:16px; font-weight:500; }
+header.top nav a:hover { color:#fff; }
+main { max-width:1180px; margin:0 auto; padding:22px 24px 60px; }
+h1 { font-size:22px; margin:0 0 4px; }
+h2 { font-size:16px; margin:28px 0 10px; color:var(--brand); }
+.sub { color:var(--mute); margin-bottom:18px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+.card .k { color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.card .v { font-size:22px; font-weight:650; margin-top:2px; }
+.card .s { color:var(--mute); font-size:12px; margin-top:2px; }
+.up { color:var(--up); } .down { color:var(--down); }
+table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { background:#f0f3f8; color:#344054; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+tr:last-child td { border-bottom:0; }
+.wrap { overflow-x:auto; border-radius:10px; }
+.pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:#eef2f7; color:#344054; }
+.pill.open { background:#e7f5ee; color:var(--up); } .pill.closed { background:#eef2f7; } .pill.exiting { background:#fff4e5; color:#b54708; }
+.small { font-size:12px; color:var(--mute); }
+.chart { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; }
+ul.plain { margin:0; padding-left:18px; }
+.fam a { display:inline-block; margin:2px 8px 2px 0; padding:3px 10px; border:1px solid var(--line); border-radius:999px; text-decoration:none; background:#fff; font-size:13px; }
+.fam a.on { background:var(--brand); color:#fff; border-color:var(--brand); }

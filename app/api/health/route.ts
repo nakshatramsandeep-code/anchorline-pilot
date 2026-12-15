@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from "next/server";
+import * as A from "@/lib/alpaca";
+import { ensureSchema, q } from "@/lib/db";
+import { gemini } from "@/lib/llm";
+import { getConfig } from "@/lib/config";
+import { sendEmail, reportTo } from "@/lib/email";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+// Diagnostics for setup. Returns pass/fail and non-secret facts only.
+export async function GET(req: NextRequest) {
+  const s = process.env.CRON_SECRET;
+  if (!s || req.headers.get("authorization") !== `Bearer ${s}`) return NextResponse.json({ error: "unauthorised" }, { status: 401 });
+  const out: Record<string, unknown> = {};
+  const step = async (name: string, fn: () => Promise<unknown>) => { try { out[name] = await fn(); } catch (e: any) { out[name] = `FAIL: ${e.message}`.slice(0, 300); } };
+  const env = ["DATABASE_URL", "ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "ALPACA_BASE_URL", "GEMINI_API_KEY", "RESEND_API_KEY", "MAIL_FROM", "REPORT_TO", "CRON_SECRET"];
+  out.env = Object.fromEntries(env.map((k) => [k, !!process.env[k]]));
+  await step("db", async () => { await ensureSchema(); const r = await q("SELECT count(*)::int n FROM families"); return `ok, families=${r[0].n}`; });
+  await step("config", async () => { const c = await getConfig(); return `ok, version ${c.id}`; });
+  await step("alpaca", async () => {
+    const a = await A.getAccount(); const c = await A.getClock();
+    return { status: a.status, equity: a.equity, cash: a.cash, blocked: a.trading_blocked, market_open: c.is_open, next_open: c.next_open };
+  });
+  await step("alpaca_news", async () => { const n = await A.getNews(new Date(Date.now() - 24 * 3600e3).toISOString()); return `ok, ${n.length} items, sample url: ${n[0]?.url ?? "none"}`; });
+  await step("alpaca_data", async () => { const sn = await A.getSnapshots(["AAPL"]); return sn.AAPL?.latestTrade ? "ok" : "no trade data"; });
+  await step("gemini", async () => {
+    const r = await gemini<{ ok: boolean }>("health", "Reply with JSON only.", "Return {\"ok\": true}", { type: "OBJECT", properties: { ok: { type: "BOOLEAN" } }, required: ["ok"] });
+    return `ok (${process.env.GEMINI_MODEL || "gemini-2.5-flash"}) -> ${JSON.stringify(r)}`;
+  });
+  await step("resend_domains", async () => {
+    const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+    const j = await r.json();
+    return r.ok ? (j.data ?? []).map((d: any) => `${d.name}:${d.status}`) : `HTTP ${r.status}`;
+  });
+  await step("resend_inbound_list", async () => {
+    const r = await fetch("https://api.resend.com/emails/receiving?limit=1", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+    return `HTTP ${r.status}`;
+  });
+  if (req.nextUrl.searchParams.get("email") === "1") {
+    await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
+  }
+  return NextResponse.json(out);
+}
