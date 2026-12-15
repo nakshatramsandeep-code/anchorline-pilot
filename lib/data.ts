@@ -18,7 +18,7 @@ export async function overview() {
   if (live.ok) series.push({ ts: nowIso, v: live.equity, inv: live.value });
   // Holdings only (Groww style): what the open positions are worth against what they cost. Starts at the first buy.
   const first = snaps.findIndex((s) => Number(s.positions_value || 0) > 0);
-  const hs = first < 0 ? [] : snaps.slice(Math.max(0, first - 1));
+  const hs = first < 0 ? [] : snaps.slice(first);
   const hstep = Math.max(1, Math.ceil(hs.length / 300));
   const hseries: { ts: string; v: number; inv: number }[] = [];
   hs.forEach((s, i) => { if (i % hstep === 0 || i === hs.length - 1) hseries.push({ ts: new Date(s.ts).toISOString(), v: Number(s.positions_value || 0), inv: Number(s.invested ?? s.positions_value ?? 0) }); });
