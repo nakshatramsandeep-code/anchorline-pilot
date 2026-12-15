@@ -36,7 +36,7 @@ export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subje
   const L: string[] = [];
   L.push(`# Anchorline pilot: report for ${fmtDateLong(reportDate)}`);
   L.push(`Portfolio value ${money(equity)} (${pct(((equity / START_EQUITY) - 1) * 100)} since start of pilot, ${pct(((equity / lastEq) - 1) * 100)} since the last close). Cash ${money(Number(ctx.account.cash))}.`);
-  L.push(`Completed trades so far: ${completed[0].n} (target: at least 20 by the end of the pilot), ${completed[0].w} profitable, realised P&L ${money(Number(completed[0].pnl))}.`);
+  L.push(`Completed trades so far: ${completed[0].n}, ${completed[0].w} profitable, realised P&L ${money(Number(completed[0].pnl))}.`);
   L.push(`Paper account only. Market opens about 8:00 pm IST today.`);
 
   L.push("", "## What the system did since the last report");
