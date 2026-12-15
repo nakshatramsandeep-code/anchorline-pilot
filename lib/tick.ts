@@ -12,7 +12,7 @@ import { etParts, hm } from "./time";
 export async function runTick(force: string[] = []) {
   await ensureSchema();
   const out: Record<string, unknown> = { at: new Date().toISOString() };
-  if (!(await claim("tick-lock", 100))) return { skipped: "another tick is running" };
+  if (!(await claim("tick-lock", 240))) return { skipped: "another tick is running" };
   try {
     const et = etParts();
     out.et = `${et.date} ${String(Math.floor(et.minutes / 60)).padStart(2, "0")}:${String(et.minutes % 60).padStart(2, "0")}`;
@@ -56,6 +56,8 @@ export async function runTick(force: string[] = []) {
   } catch (e: any) {
     await log("error", `tick: ${e.message}`);
     out.error = e.message;
+  } finally {
+    await q("DELETE FROM job_runs WHERE key='tick-lock'").catch(() => {});
   }
   return out;
 }
