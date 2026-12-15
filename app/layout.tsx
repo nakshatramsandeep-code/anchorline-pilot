@@ -19,7 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <div className="ticker">
               <div className="chip">Portfolio <b>{money(h.value)}</b></div>
               <div className="chip">Return <b className={h.ret >= 0 ? "up" : "down"}>{pct(h.ret)}</b></div>
-              <div className="chip">Invested <b>{money(h.invested)}</b></div>
+              <div className="chip">Cash <b>{money(h.cash)}</b></div>
               <div className="chip">Open <b>{h.open}</b></div>
               <div className="chip">Completed <b>{h.closed}</b></div>
               <div className="chip acct">Account <b>Alpaca paper</b></div>
