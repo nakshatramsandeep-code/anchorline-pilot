@@ -131,6 +131,10 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("check_link")) {
     await step("check_link", async () => { const { checkUrl } = await import("@/lib/news"); return await checkUrl(String(req.nextUrl.searchParams.get("check_link"))); });
   }
+  // ?classify_test=<email text> dry-runs the email pipeline (no change, no mail sent). Used for testing only.
+  if (req.nextUrl.searchParams.get("classify_test")) {
+    await step("classify_test", async () => { const { dryRunEmail } = await import("@/lib/email"); const t = String(req.nextUrl.searchParams.get("classify_test")); return await dryRunEmail(req.nextUrl.searchParams.get("subject") || "Update", t); });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }
