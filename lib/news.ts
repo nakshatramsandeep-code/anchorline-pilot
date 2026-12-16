@@ -218,6 +218,9 @@ export async function checkUrl(url: string): Promise<{ ok: boolean; status: numb
       clearTimeout(t);
       res.body?.cancel().catch(() => {});
       if (res.status < 400) return { ok: true, status: res.status };
+      // The official wire services and the SEC publish the original release or filing and open for people in a browser, but they
+      // turn away datacenter addresses like ours. Those alone get the benefit of the doubt on 403/429.
+      if ([403, 429].includes(res.status) && /(^|\.)(prnewswire\.com|businesswire\.com|globenewswire\.com|sec\.gov)$/.test(host)) return { ok: true, status: res.status };
       if (res.status === 404 || res.status === 410 || res.status === 403) return { ok: false, status: res.status }; // no point retrying
       if (attempt === 1) return { ok: false, status: res.status };
     } catch { if (attempt === 1) return { ok: false, status: 0 }; }
