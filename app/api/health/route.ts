@@ -159,6 +159,34 @@ export async function GET(req: NextRequest) {
       };
     });
   }
+  // ?reconcile=1 (read-only): our database against the broker. Open positions, protective orders and cash must agree.
+  if (req.nextUrl.searchParams.get("reconcile") === "1") {
+    await step("reconcile", async () => {
+      const [positions, orders, acct, rows] = await Promise.all([A.getPositions(), A.getOrders("open", 100), A.getAccount(), q<any>("SELECT id, trade_no, ticker, qty, entry_price, stop_price, target_price, status, entry_order_id, bracket FROM trades WHERE status IN ('open','entering','exiting') ORDER BY id")]);
+      const issues: string[] = [];
+      const brokerBySym: Record<string, any> = Object.fromEntries(positions.map((p: any) => [p.symbol, p]));
+      const dbSyms = new Set(rows.map((r: any) => r.ticker));
+      for (const r of rows) {
+        const bp = brokerBySym[r.ticker];
+        if (!bp) { issues.push(`${r.ticker}: in our database as ${r.status} but no broker position`); continue; }
+        if (Number(bp.qty) !== Number(r.qty)) issues.push(`${r.ticker}: database qty ${r.qty} but broker qty ${bp.qty}`);
+        const legs = orders.filter((o: any) => o.symbol === r.ticker);
+        const stop = legs.find((o: any) => /stop/.test(o.type) || o.order_type === "stop");
+        const limit = legs.find((o: any) => o.type === "limit");
+        if (r.bracket && !stop) issues.push(`${r.ticker}: no protective stop order open at the broker`);
+        if (r.bracket && !limit) issues.push(`${r.ticker}: no take-profit order open at the broker`);
+      }
+      for (const p of positions) if (!dbSyms.has((p as any).symbol)) issues.push(`${(p as any).symbol}: broker position with no open trade in our database`);
+      const invested = positions.reduce((a: number, p: any) => a + Number(p.cost_basis), 0);
+      const value = positions.reduce((a: number, p: any) => a + Number(p.market_value), 0);
+      return {
+        ok: issues.length === 0, issues,
+        positions: positions.map((p: any) => ({ sym: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value), pl_pct: +(Number(p.unrealized_plpc) * 100).toFixed(2) })),
+        openOrders: orders.map((o: any) => ({ sym: o.symbol, side: o.side, type: o.type, qty: o.qty, stop: o.stop_price ?? null, limit: o.limit_price ?? null, status: o.status })),
+        account: { equity: Number(acct.equity), cash: Number(acct.cash), invested: +invested.toFixed(2), positionsValue: +value.toFixed(2), cashPlusPositions: +(Number(acct.cash) + value).toFixed(2), longMarketValue: Number((acct as any).long_market_value), multiplier: (acct as any).multiplier, marginUsed: Number((acct as any).initial_margin) },
+      };
+    });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }
