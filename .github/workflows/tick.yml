@@ -22,5 +22,5 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -fsS --retry 2 --retry-delay 5 --max-time 120 \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" -H "X-Trigger: github" \
             "${SITE_URL}/api/tick"

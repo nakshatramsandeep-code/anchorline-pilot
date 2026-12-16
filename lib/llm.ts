@@ -7,7 +7,7 @@ const PRICES: { match: RegExp; in: number; out: number }[] = [
   { match: /flash-lite/, in: 0.1, out: 0.4 },
   { match: /flash/, in: 0.3, out: 2.5 },
 ];
-const CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
+const CANDIDATES = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"];
 let working: string | null = null; // remembered per warm instance
 const modelOrder = () => [...new Set([working, process.env.GEMINI_MODEL, ...CANDIDATES].filter(Boolean) as string[])];
 
