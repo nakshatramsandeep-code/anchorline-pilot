@@ -106,7 +106,7 @@ export function applyChanges(cfg: Config, ch: Record<string, any>): { next: Conf
   if (num(ch.max_position_pct) != null) {
     const req = ch.max_position_pct as number;
     setNum("max_position_pct", req, 1, HARD.max_position_pct, "Max position size (% of portfolio)");
-    next.target_position_pct = Math.min(next.target_position_pct, Math.max(0.5, next.max_position_pct * 0.8));
+    next.target_position_pct = Math.round(Math.min(next.target_position_pct, Math.max(0.5, next.max_position_pct * 0.8)) * 100) / 100;
     if (next.target_position_pct !== cfg.target_position_pct) applied.push(`Normal entry size: ${cfg.target_position_pct}% → ${next.target_position_pct}%`);
   }
   setNum("max_hold_days", ch.max_hold_days, 1, HARD.max_hold_days, "Max holding period (trading days)", true);

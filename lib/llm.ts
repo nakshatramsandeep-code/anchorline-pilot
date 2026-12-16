@@ -17,7 +17,7 @@ export function estimateCost(m: string, inTok: number, outTok: number): number {
   return (inTok * inP + outTok * outP) / 1_000_000;
 }
 
-export async function gemini<T>(purpose: string, system: string, user: string, schema: any): Promise<T> {
+export async function gemini<T>(purpose: string, system: string, user: string, schema: any, temperature = 0.2): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY not set");
   let m = modelOrder()[0];
@@ -28,7 +28,7 @@ export async function gemini<T>(purpose: string, system: string, user: string, s
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: user }] }],
     generationConfig: {
-      temperature: 0.2,
+      temperature,
       responseMimeType: "application/json",
       responseSchema: schema,
       ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
