@@ -4,17 +4,12 @@ import { fmtIST, money } from "@/lib/time";
 import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
 
 import { PagedTable, PagedList } from "@/components/Paged";
-import { getBackdrop } from "@/lib/select";
-import { etParts } from "@/lib/time";
 export const dynamic = "force-dynamic";
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
 
 export default async function Karthik() {
   const [o, c, src, scans, dec, mails, hist, lr, rel] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory(), learning(), reliabilityTable()]);
-  const et = etParts();
-  const bd = await getBackdrop(et.date, et.minutes).catch(() => null);
-  const sectorRows = bd ? Object.entries(bd.sectors).map(([name, v]) => ({ name, ...v })) : [];
   const latestDay = c.daily[0];
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
   return (
@@ -34,22 +29,6 @@ export default async function Karthik() {
       </div>
 
       <section className="pane"><EquityChart series={o.hseries} holdings title="Portfolio value" /></section>
-
-      <Pane title="Market backdrop and selection checks" right={bd ? bd.level : "n/a"}>
-        <div className="muted" style={{ padding: "0 0 10px" }}>
-          {bd ? bd.text : "The market backdrop could not be read right now."}
-        </div>
-        <PagedTable head={<tr><th>Sector</th><th>Fund</th><th className="num">Today</th><th className="num">5 days</th></tr>}>
-          {sectorRows.length === 0 && <tr><td colSpan={4} className="muted">No sector data right now.</td></tr>}
-          {sectorRows.map((r) => (
-            <tr key={r.name}><td>{r.name}</td><td className="mono">{r.etf}</td>
-              <td className="num">{r.today == null ? "-" : <Pct n={r.today} />}</td><td className="num">{r.d5 == null ? "-" : <Pct n={r.d5} />}</td></tr>
-          ))}
-        </PagedTable>
-        <div className="muted" style={{ padding: "10px 0 0" }}>
-          Every candidate must also pass: an event-type weight (mergers, approvals and guidance rank above analyst calls, which need 0.7 confidence), a check that the price has not already jumped since the news, and a liquidity floor. A weak market or a falling sector shrinks new positions.
-        </div>
-      </Pane>
 
       <Pane title="Open positions" right={`${o.open.length}`}>
           <PagedTable head={<tr><th>Stock</th><th className="num">Qty</th><th className="num">Avg</th><th className="num">Live</th><th className="num">Invested</th><th className="num">Value</th><th className="num">Returns</th></tr>}>
@@ -75,35 +54,12 @@ export default async function Karthik() {
           </PagedTable>
       </Pane>
 
-      <div className="split even">
-        <Pane title="Decisions log (entries, rejections and stop changes)">
-          <PagedTable head={<tr><th>When</th><th>Stock</th><th>Outcome</th><th>Reason</th></tr>}>
-              {dec.length === 0 && <tr><td colSpan={4} className="muted">Nothing yet.</td></tr>}
-              {dec.map((d: any) => (<tr key={d.id}><td className="mono">{fmtIST(d.ts)}</td><td>{d.ticker ? <a href={`/stock/${d.ticker}`}>{d.ticker}</a> : ""}</td><td><Pill s={d.outcome} /></td><td>{d.reason}</td></tr>))}
-            </PagedTable>
-        </Pane>
-        <Pane title="News source trust (learned from live and closed trades)">
-          <PagedTable head={<tr><th>Source</th><th className="num">Trust</th><th className="num">W</th><th className="num">L</th><th className="num">N</th></tr>}>
-              {src.length === 0 && <tr><td colSpan={5} className="muted">Sources appear once a trade has been open for an hour.</td></tr>}
-              {src.map((s: any) => (<tr key={s.key}><td className="mono">{s.key}</td><td className="num">{((s.alpha / (s.alpha + s.beta)) * 100).toFixed(0)}%</td><td className="num">{s.wins}</td><td className="num">{s.losses}</td><td className="num">{s.n}</td></tr>))}
-            </PagedTable>
-        </Pane>
-      </div>
-
-      <div className="split even">
-        <Pane title="What the system has learned (from live and closed trades)">
-          <PagedTable head={<tr><th>Condition</th><th>Value</th><th className="num">Evidence</th><th className="num">Trades</th></tr>}>
-            {lr.stats.length === 0 && <tr><td colSpan={4} className="muted">Learning starts once a new trade has been open for an hour.</td></tr>}
-            {lr.stats.map((x: any) => (<tr key={x.dim + x.bucket}><td>{String(x.dim).replace("_", " ")}</td><td>{x.bucket}</td><td className="num">{((x.alpha / (x.alpha + x.beta)) * 100).toFixed(0)}%</td><td className="num">{x.n}</td></tr>))}
+      <Pane title="Decisions log (entries, rejections and stop changes)">
+        <PagedTable head={<tr><th>When</th><th>Stock</th><th>Outcome</th><th>Reason</th></tr>}>
+            {dec.length === 0 && <tr><td colSpan={4} className="muted">Nothing yet.</td></tr>}
+            {dec.map((d: any) => (<tr key={d.id}><td className="mono">{fmtIST(d.ts)}</td><td>{d.ticker ? <a href={`/stock/${d.ticker}`}>{d.ticker}</a> : ""}</td><td><Pill s={d.outcome} /></td><td>{d.reason}</td></tr>))}
           </PagedTable>
-        </Pane>
-        <Pane title="Filters checked against what happened next">
-          <PagedTable head={<tr><th>Why it was turned down</th><th className="num">Cases</th><th className="num">Measured</th><th className="num">Move</th><th className="num">Up</th></tr>}>
-            {lr.shadow.length === 0 && <tr><td colSpan={5} className="muted">Nothing turned down yet. Each rejected stock is followed afterwards to see whether the filter was right.</td></tr>}
-            {lr.shadow.map((x: any) => (<tr key={x.cls}><td>{x.cls}</td><td className="num">{x.n}</td><td className="num">{x.measured}</td><td className="num">{x.mean_ret == null ? "-" : <Pct n={Number(x.mean_ret)} />}</td><td className="num">{x.win_rate == null ? "-" : `${(Number(x.win_rate) * 100).toFixed(0)}%`}</td></tr>))}
-          </PagedTable>
-        </Pane>
-      </div>
+      </Pane>
 
       <div className="split even">
         <Pane title="Source reliability (reliable outlets only)">
