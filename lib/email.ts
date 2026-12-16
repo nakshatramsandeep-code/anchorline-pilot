@@ -7,25 +7,28 @@ import { boundary, clean, detect } from "./guard";
 const RESEND = "https://api.resend.com";
 const key = () => { const k = process.env.RESEND_API_KEY; if (!k) throw new Error("RESEND_API_KEY not set"); return k; };
 export const reportTo = () => process.env.REPORT_TO || "squad_1@pg27.mesaschool.co";
-const allowed = () => (process.env.ALLOWED_SENDERS || reportTo()).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+// REPORT_TO may list several recipients, comma separated. Everyone listed gets the report.
+export const reportList = () => reportTo().split(",").map((x) => x.trim()).filter(Boolean);
+// Who may send instructions: ALLOWED_SENDERS if set, otherwise ONLY the first report recipient (extra recipients just read).
+const allowed = () => (process.env.ALLOWED_SENDERS || reportList()[0] || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 export const addrOf = (s: string) => ((s || "").match(/<([^>]+)>/)?.[1] ?? s ?? "").trim().toLowerCase();
 // The address the system reads mail at. A Resend-provided *.resend.app address needs no DNS records; replies to the reports go there too.
 export const inboundAddress = () => addrOf(process.env.INBOUND_ADDRESS || "");
 
 export async function sendEmail(o: { to?: string; subject: string; html: string; text: string }): Promise<string | null> {
-  const to = o.to || reportTo();
+  const toList = o.to ? [o.to] : reportList();
   const from = process.env.MAIL_FROM;
   if (!from) throw new Error("MAIL_FROM not set");
   const res = await fetch(`${RESEND}/emails`, {
     method: "POST",
     signal: AbortSignal.timeout(25000),
     headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject: o.subject, html: o.html, text: o.text, ...(inboundAddress() ? { reply_to: inboundAddress() } : {}) }),
+    body: JSON.stringify({ from, to: toList, subject: o.subject, html: o.html, text: o.text, ...(inboundAddress() ? { reply_to: inboundAddress() } : {}) }),
   });
   const body = await res.text();
   if (!res.ok) throw new Error(`Resend send ${res.status}: ${body.slice(0, 300)}`);
   const id = JSON.parse(body).id as string;
-  await q("INSERT INTO emails(direction, provider_id, from_addr, to_addr, subject, body) VALUES ('out',$1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [id, from, to, o.subject, o.text.slice(0, 20000)]);
+  await q("INSERT INTO emails(direction, provider_id, from_addr, to_addr, subject, body) VALUES ('out',$1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [id, from, toList.join(","), o.subject, o.text.slice(0, 20000)]);
   return id;
 }
 
@@ -110,7 +113,7 @@ const CLASSIFY_SCHEMA = {
 
 // The From line is easy to forge. When the provider passes along the receiving server's authentication
 // results (SPF / DKIM / DMARC), a message that failed them is treated as a spoof. Returns "fail", "pass" or "unknown".
-function senderVerified(full: any): "pass" | "fail" | "unknown" {
+export function senderVerified(full: any): "pass" | "fail" | "unknown" {
   const h = full?.headers;
   let ar = "";
   if (Array.isArray(h)) ar = h.filter((x: any) => /^authentication-results$/i.test(x?.name ?? x?.key ?? "")).map((x: any) => String(x.value ?? "")).join(" ");

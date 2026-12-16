@@ -194,7 +194,19 @@ export async function ingestNews() {
 }
 
 // A trade link must open for the reviewer. Dead = 404/410/5xx/DNS failure. Some publishers answer bots with 403/429 but open fine in a browser.
+function publicHttpUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localhost")) return false;
+    if (/^\[/.test(h) || /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false; // loopback, private and link-local addresses
+    return true;
+  } catch { return false; }
+}
+
 export async function checkUrl(url: string): Promise<{ ok: boolean; status: number }> {
+  if (!publicHttpUrl(url)) return { ok: false, status: 0 };
   const host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
   const lenient = /(benzinga\.com|sec\.gov|businesswire\.com|prnewswire\.com|globenewswire\.com|reuters\.com|wsj\.com|marketwatch\.com|cnbc\.com|marketscreener\.com)$/.test(host);
   for (const method of ["HEAD", "GET"]) {

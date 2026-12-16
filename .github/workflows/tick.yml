@@ -1,10 +1,10 @@
 name: tick
-# Backup trigger: every 15 minutes, around the clock, so the mailbox is read at night too.
+# Backup trigger: every 15 minutes (odd minutes: GitHub drops the busy :00/:15/:30/:45 slots), around the clock, so the mailbox is read at night too.
 # Vercel Cron (vercel.json) is the hourly fallback. GitHub schedules can run late or skip, so the server
 # decides what is due, overlapping runs are blocked by a lock, and every job is idempotent.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
 
 concurrency:

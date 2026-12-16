@@ -229,6 +229,58 @@
     {
       "path": "/api/tick",
       "schedule": "50 20 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 23 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 0 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 1 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 2 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 3 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 4 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 5 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 6 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 7 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 8 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 9 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 10 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "30 11 * * 1-5"
     }
   ]
 }

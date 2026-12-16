@@ -95,6 +95,37 @@ export async function GET(req: NextRequest) {
       return `sent to ${to} id=${id}`;
     });
   }
+  // ?auth_inspect=1 shows what Resend tells us about who really sent the latest received mails (no bodies).
+  if (req.nextUrl.searchParams.get("auth_inspect") === "1") {
+    await step("auth_inspect", async () => {
+      const { senderVerified } = await import("@/lib/email");
+      const H = { Authorization: `Bearer ${process.env.RESEND_API_KEY}` };
+      const j = await (await fetch("https://api.resend.com/emails/receiving?limit=6", { headers: H, cache: "no-store" })).json();
+      const rows: string[] = [];
+      for (const m of (j.data?.data ?? j.data ?? []).slice(0, 6)) {
+        const full = await (await fetch(`https://api.resend.com/emails/receiving/${m.id}`, { headers: H, cache: "no-store" })).json();
+        const h = full?.headers;
+        const names = Array.isArray(h) ? h.map((x: any) => x?.name ?? x?.key) : h && typeof h === "object" ? Object.keys(h) : [];
+        rows.push(`${String(m.created_at).slice(0, 19)} from=${JSON.stringify(m.from)} verdict=${senderVerified(full)} headers=${names.length} auth-results=${names.some((n: string) => /^authentication-results$/i.test(n))} dkim-sig=${names.some((n: string) => /^dkim-signature$/i.test(n))}`);
+      }
+      return rows;
+    });
+  }
+  // ?webhook=register creates the Resend "email received" webhook once and returns its signing secret (used by the setup script only).
+  if (req.nextUrl.searchParams.get("webhook") === "register") {
+    await step("webhook", async () => {
+      const H = { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" };
+      const endpoint = `${req.nextUrl.origin}/api/webhooks/resend`;
+      const list = await (await fetch("https://api.resend.com/webhooks", { headers: H, cache: "no-store" })).json();
+      const have = (list.data?.data ?? list.data ?? []).filter((w: any) => w.endpoint === endpoint);
+      if (have.length && req.nextUrl.searchParams.get("replace") !== "1") return { existing: have.map((w: any) => ({ id: w.id, events: w.events, status: w.status })) };
+      for (const w of have) await fetch(`https://api.resend.com/webhooks/${w.id}`, { method: "DELETE", headers: H });
+      const res = await fetch("https://api.resend.com/webhooks", { method: "POST", headers: H, body: JSON.stringify({ endpoint, events: ["email.received"] }) });
+      const body = await res.text();
+      if (!res.ok) throw new Error(`create ${res.status}: ${body.slice(0, 200)}`);
+      return JSON.parse(body);
+    });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }

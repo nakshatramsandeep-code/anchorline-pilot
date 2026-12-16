@@ -1,0 +1,40 @@
+name: tick-loop
+# A self-renewing scheduler that does not depend on anyone's computer. One run keeps calling /api/tick every
+# ~3 minutes for about 5h40m, then starts its own successor. A schedule entry restarts the chain if it ever breaks.
+# Overlapping calls are harmless: the server holds a lock, and every job is idempotent.
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: tick-loop
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Tick every 3 minutes, then hand over to the next run
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          end=$(( $(date +%s) + 20400 ))
+          stop=$(date -u -d "2026-12-19 00:00:00" +%s)
+          while [ "$(date +%s)" -lt "$end" ] && [ "$(date +%s)" -lt "$stop" ]; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 200 \
+              -H "Authorization: Bearer ${CRON_SECRET}" -H "X-Trigger: github-loop" "${SITE_URL}/api/tick" || echo "err")
+            echo "$(date -u +%H:%M:%S) tick -> ${code}"
+            sleep 120
+          done
+          if [ "$(date +%s)" -lt "$stop" ]; then
+            echo "handing over to the next run"
+            gh workflow run tick-loop.yml --repo "$GITHUB_REPOSITORY"
+          fi
