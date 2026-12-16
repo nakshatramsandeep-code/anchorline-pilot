@@ -197,6 +197,38 @@
     {
       "path": "/api/tick",
       "schedule": "45 21 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "5 19 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "20 19 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "35 19 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "50 19 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "5 20 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "20 20 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "35 20 * * 1-5"
+    },
+    {
+      "path": "/api/tick",
+      "schedule": "50 20 * * 1-5"
     }
   ]
 }
