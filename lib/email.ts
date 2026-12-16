@@ -208,7 +208,8 @@ async function interpret(c: any, subject: string, body: string): Promise<{ chang
   }
   const safe = sanitizeChanges({ changes: merged, liquidate_all: c?.liquidate_all }, text);
   // An instruction that produced no setting and was not marked unsupported is simply not applied: say so rather than stay silent.
-  return { ...safe, unsupported: [...unsupported].filter(Boolean).slice(0, 8) };
+  // A sell-everything request is handled separately (it is not a setting), so it must not be listed as unsupported.
+  return { ...safe, unsupported: [...unsupported].filter((u) => u && !(safe.liquidate && /\b(sell|close|liquidate|exit|dump)\b/i.test(u))).slice(0, 8) };
 }
 
 async function handleEmail(emailId: number, from: string, subject: string, body: string, verified: "pass" | "fail" | "unknown" = "unknown") {
