@@ -164,23 +164,29 @@ export async function GET(req: NextRequest) {
     await step("reconcile", async () => {
       const [positions, orders, acct, rows] = await Promise.all([A.getPositions(), A.getOrders("open", 100), A.getAccount(), q<any>("SELECT id, trade_no, ticker, qty, entry_price, stop_price, target_price, status, entry_order_id, bracket FROM trades WHERE status IN ('open','entering','exiting') ORDER BY id")]);
       const issues: string[] = [];
+      const legSummary: Record<string, any> = {};
       const brokerBySym: Record<string, any> = Object.fromEntries(positions.map((p: any) => [p.symbol, p]));
       const dbSyms = new Set(rows.map((r: any) => r.ticker));
       for (const r of rows) {
         const bp = brokerBySym[r.ticker];
         if (!bp) { issues.push(`${r.ticker}: in our database as ${r.status} but no broker position`); continue; }
         if (Number(bp.qty) !== Number(r.qty)) issues.push(`${r.ticker}: database qty ${r.qty} but broker qty ${bp.qty}`);
-        const legs = orders.filter((o: any) => o.symbol === r.ticker);
-        const stop = legs.find((o: any) => /stop/.test(o.type) || o.order_type === "stop");
-        const limit = legs.find((o: any) => o.type === "limit");
-        if (r.bracket && !stop) issues.push(`${r.ticker}: no protective stop order open at the broker`);
-        if (r.bracket && !limit) issues.push(`${r.ticker}: no take-profit order open at the broker`);
+        // A bracket's stop leg sits in "held" status, so it is not in the plain open-orders list: read the entry order with its legs.
+        const parent: any = r.entry_order_id ? await A.getOrderNested(r.entry_order_id).catch(() => null) : null;
+        const legs: any[] = parent?.legs ?? [];
+        const live = (l: any) => ["new", "held", "accepted", "pending_new", "partially_filled"].includes(l.status);
+        const stop = legs.find((l) => /stop/.test(l.type ?? "") && live(l));
+        const limit = legs.find((l) => l.type === "limit" && live(l));
+        legSummary[r.ticker] = legs.map((l) => ({ type: l.type, status: l.status, stop: l.stop_price ?? null, limit: l.limit_price ?? null, qty: l.qty }));
+        if (r.bracket && !stop) issues.push(`${r.ticker}: no live protective stop leg at the broker`);
+        if (r.bracket && !limit) issues.push(`${r.ticker}: no live take-profit leg at the broker`);
+        if (stop && r.stop_price && Math.abs(Number(stop.stop_price) - Number(r.stop_price)) > 0.011) issues.push(`${r.ticker}: stop at broker ${stop.stop_price} differs from our record ${r.stop_price}`);
       }
       for (const p of positions) if (!dbSyms.has((p as any).symbol)) issues.push(`${(p as any).symbol}: broker position with no open trade in our database`);
       const invested = positions.reduce((a: number, p: any) => a + Number(p.cost_basis), 0);
       const value = positions.reduce((a: number, p: any) => a + Number(p.market_value), 0);
       return {
-        ok: issues.length === 0, issues,
+        ok: issues.length === 0, issues, bracketLegs: legSummary,
         positions: positions.map((p: any) => ({ sym: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value), pl_pct: +(Number(p.unrealized_plpc) * 100).toFixed(2) })),
         openOrders: orders.map((o: any) => ({ sym: o.symbol, side: o.side, type: o.type, qty: o.qty, stop: o.stop_price ?? null, limit: o.limit_price ?? null, status: o.status })),
         account: { equity: Number(acct.equity), cash: Number(acct.cash), invested: +invested.toFixed(2), positionsValue: +value.toFixed(2), cashPlusPositions: +(Number(acct.cash) + value).toFixed(2), longMarketValue: Number((acct as any).long_market_value), multiplier: (acct as any).multiplier, marginUsed: Number((acct as any).initial_margin) },
