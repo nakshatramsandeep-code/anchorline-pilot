@@ -127,6 +127,10 @@ export async function GET(req: NextRequest) {
       return JSON.parse(body);
     });
   }
+  // ?check_link=<url> runs the same link check the trade gate uses, from the server's own network.
+  if (req.nextUrl.searchParams.get("check_link")) {
+    await step("check_link", async () => { const { checkUrl } = await import("@/lib/news"); return await checkUrl(String(req.nextUrl.searchParams.get("check_link"))); });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }

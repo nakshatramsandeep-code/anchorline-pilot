@@ -5,7 +5,7 @@ import { checkUrl } from "./news";
 import { sectorOf, inUniverse } from "./universe";
 import { etParts, hm } from "./time";
 import { getTA, levels, TA } from "./ta";
-import { tierOf, corroborated, dataProblem } from "./reliability";
+import { tierOf, corroborated, backupLinks, dataProblem } from "./reliability";
 import { featuresOf, loadStats, adjustFor, applyEvidence, recordShadow, buildMemo, Features } from "./learn";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -449,9 +449,16 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
     const c = await corroborated(s);
     if (!c.ok) return bad(`${tier.host} is an aggregator: waiting for a second report from a more reliable outlet before trading`, false);
   }
-  const chk = await checkUrl(s.url);
+  let chk = await checkUrl(s.url);
   await q("UPDATE news_items SET url_status=$2, url_checked_at=now() WHERE id=$1", [s.news_id, chk.status]);
-  if (!chk.ok) return bad(`source link did not open (HTTP ${chk.status}); no trade without a verifiable source`);
+  if (!chk.ok) {
+    // The original link will not open for a script. Cite a more reliable outlet that reported the same event, if its link opens.
+    for (const alt of await backupLinks(s)) {
+      const c2 = await checkUrl(alt.url);
+      if (c2.ok) { await log("info", `${s.ticker}: original link gave HTTP ${chk.status}; citing ${alt.host} instead`); s.url = alt.url; chk = c2; break; }
+    }
+  }
+  if (!chk.ok) return bad(`source link did not open (HTTP ${chk.status}) and no other outlet's link for the same event opens; no trade without a verifiable source`);
   return { ok: true };
 }
 

@@ -73,6 +73,25 @@ export async function corroborated(s: { news_id: string; ticker: string; headlin
   return { ok: false };
 }
 
+// Links of more reliable outlets that reported the same event. Used when the original link will not open for a script:
+// the trade then cites the outlet that does open, so a reviewer following the link always lands on a real article.
+export async function backupLinks(s: { news_id: string; ticker: string; headline: string; published_at: string | Date }): Promise<{ url: string; source_key: string; host: string }[]> {
+  const at = new Date(s.published_at).toISOString();
+  const rows = await q<any>(
+    `SELECT headline, source_key, url FROM news_items
+     WHERE $1 = ANY(tickers) AND id <> $2 AND kind = 'news' AND url IS NOT NULL AND published_at BETWEEN $3::timestamptz - interval '24 hours' AND $3::timestamptz + interval '24 hours' ORDER BY published_at DESC LIMIT 60`,
+    [s.ticker, s.news_id, at],
+  );
+  const out: { url: string; source_key: string; host: string }[] = [];
+  for (const r of rows) {
+    const t = tierOf(r.source_key, r.url);
+    if (t.tier === 0 || t.tier === 3) continue;
+    if (sameEvent(s.headline, r.headline) || r.source_key === "sec:8-K") out.push({ url: r.url, source_key: r.source_key, host: t.host || r.source_key });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 // ---------- is the price we are about to pay believable? ----------
 export function dataProblem(snap: Snapshot | undefined, ta: TA | null): string | null {
   const p = snap?.latestTrade?.p;

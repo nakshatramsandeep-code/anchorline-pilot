@@ -207,18 +207,20 @@ function publicHttpUrl(url: string): boolean {
 
 export async function checkUrl(url: string): Promise<{ ok: boolean; status: number }> {
   if (!publicHttpUrl(url)) return { ok: false, status: 0 };
-  const host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
-  const lenient = /(benzinga\.com|sec\.gov|businesswire\.com|prnewswire\.com|globenewswire\.com|reuters\.com|wsj\.com|marketwatch\.com|cnbc\.com|marketscreener\.com)$/.test(host);
-  for (const method of ["HEAD", "GET"]) {
+  // Strict on purpose: the reviewers follow these links with a script or an AI tool as well as a browser. A page that answers
+  // a normal browser-style request with 401/403/429 may not open for them, so only a 2xx/3xx answer counts.
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 9000);
-      const res = await fetch(url, { method, redirect: "follow", signal: ctl.signal, headers: { "User-Agent": host.endsWith("sec.gov") ? secUA() : BROWSER_UA, Accept: "text/html,*/*" }, cache: "no-store" });
+      const t = setTimeout(() => ctl.abort(), 10000);
+      const host = new URL(url).hostname;
+      const res = await fetch(url, { method: "GET", redirect: "follow", signal: ctl.signal, headers: { "User-Agent": host.endsWith("sec.gov") ? secUA() : BROWSER_UA, Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }, cache: "no-store" });
       clearTimeout(t);
+      res.body?.cancel().catch(() => {});
       if (res.status < 400) return { ok: true, status: res.status };
-      if (method === "GET" && lenient && [401, 403, 429].includes(res.status)) return { ok: true, status: res.status };
-      if (method === "GET") return { ok: false, status: res.status };
-    } catch { if (method === "GET") return { ok: false, status: 0 }; }
+      if (res.status === 404 || res.status === 410 || res.status === 403) return { ok: false, status: res.status }; // no point retrying
+      if (attempt === 1) return { ok: false, status: res.status };
+    } catch { if (attempt === 1) return { ok: false, status: 0 }; }
   }
   return { ok: false, status: 0 };
 }
