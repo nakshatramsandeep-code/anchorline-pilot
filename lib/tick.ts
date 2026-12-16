@@ -30,17 +30,19 @@ export async function runTick(force: string[] = []) {
     const ctx: Ctx = { cfg, clock, account, positions, etDate: et.date, etMin: et.minutes, equity: Number(account.equity) };
 
     // 4. trading
-    out.monitor = await monitor(ctx);
+    // each stage is isolated: a failure in one must never stop exits, the equity record or the daily report
+    try { out.monitor = await monitor(ctx); } catch (e: any) { await log("error", `monitor: ${e.message}`); out.monitor = `error: ${e.message}`; }
     // learning that must never get in the way of trading: check turned-down trades against what happened, and tune within bounds
     try { out.learn = { shadows: await resolveShadows(), tuned: await tuneParams() }; } catch (e: any) { await log("warn", `learning: ${e.message}`); }
-    if (cfg.trading_paused === false) out.decide = await decide(ctx);
-    else out.decide = { note: "entries paused by instruction" };
+    if (cfg.trading_paused === false) {
+      try { out.decide = await decide(ctx); } catch (e: any) { await log("error", `decide: ${e.message}`); out.decide = `error: ${e.message}`; }
+    } else out.decide = { note: "entries paused by instruction" };
     // refresh positions after any orders for the equity record
     const fresh = await A.getPositions().catch(() => positions);
     ctx.positions = fresh;
     const lastSnap = await q<any>("SELECT ts FROM equity_snapshots ORDER BY ts DESC LIMIT 1");
     const age = lastSnap.length ? Date.now() - new Date(lastSnap[0].ts).getTime() : Infinity;
-    if (clock.is_open ? age > 4 * 60e3 : age > 55 * 60e3) await snapshotEquity(ctx);
+    try { if (clock.is_open ? age > 4 * 60e3 : age > 55 * 60e3) await snapshotEquity(ctx); } catch (e: any) { await log("warn", `snapshot: ${e.message}`); }
 
     // 5. evening report: weekdays inside the pilot window, from 07:30 ET (6:00 pm IST, before the 8:00 pm IST open), once per day
     const weekday = !["Sat", "Sun"].includes(et.weekday);

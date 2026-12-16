@@ -18,6 +18,7 @@ export async function sendEmail(o: { to?: string; subject: string; html: string;
   if (!from) throw new Error("MAIL_FROM not set");
   const res = await fetch(`${RESEND}/emails`, {
     method: "POST",
+    signal: AbortSignal.timeout(25000),
     headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from, to: [to], subject: o.subject, html: o.html, text: o.text, ...(inboundAddress() ? { reply_to: inboundAddress() } : {}) }),
   });
@@ -36,7 +37,7 @@ export const textToHtml = (t: string) => `<div style="font-family:Arial,sans-ser
 export async function processInbox(): Promise<{ seen: number; handled: number; error?: string }> {
   let list: any[] = [];
   try {
-    const res = await fetch(`${RESEND}/emails/receiving?limit=25`, { headers: { Authorization: `Bearer ${key()}` }, cache: "no-store" });
+    const res = await fetch(`${RESEND}/emails/receiving?limit=25`, { headers: { Authorization: `Bearer ${key()}` }, cache: "no-store", signal: AbortSignal.timeout(20000) });
     if (!res.ok) return { seen: 0, handled: 0, error: `list ${res.status}: ${(await res.text()).slice(0, 150)}` };
     const j = await res.json();
     list = j.data?.data ?? j.data ?? [];
@@ -55,7 +56,7 @@ export async function processInbox(): Promise<{ seen: number; handled: number; e
     const exists = await q("SELECT 1 FROM emails WHERE direction='in' AND provider_id=$1", [id]);
     if (exists.length) continue;
     try {
-      const res = await fetch(`${RESEND}/emails/receiving/${id}`, { headers: { Authorization: `Bearer ${key()}` }, cache: "no-store" });
+      const res = await fetch(`${RESEND}/emails/receiving/${id}`, { headers: { Authorization: `Bearer ${key()}` }, cache: "no-store", signal: AbortSignal.timeout(20000) });
       if (!res.ok) { await log("warn", `inbound fetch ${id}: ${res.status}`); continue; }
       const full = await res.json();
       const from = addrOf(full.from ?? m.from ?? "");

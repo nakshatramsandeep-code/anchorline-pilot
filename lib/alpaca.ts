@@ -16,7 +16,7 @@ async function call<T>(url: string, init: RequestInit = {}, okEmpty = false): Pr
   let lastErr: any;
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await fetch(url, { ...init, headers: { ...headers(), ...(init.headers || {}) }, cache: "no-store" });
+      const res = await fetch(url, { ...init, headers: { ...headers(), ...(init.headers || {}) }, cache: "no-store", signal: AbortSignal.timeout(20000) });
       if (res.status === 204) return undefined as T;
       const text = await res.text();
       if (res.status === 429 || res.status >= 500) { lastErr = new Error(`Alpaca ${res.status}: ${text.slice(0, 200)}`); await new Promise((r) => setTimeout(r, 800 * (i + 1))); continue; }

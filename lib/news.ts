@@ -79,7 +79,7 @@ async function ingestAlpaca(firstRun: boolean) {
 let cikMap: { at: number; map: Map<number, string> } | null = null;
 async function getCikMap() {
   if (cikMap && Date.now() - cikMap.at < 6 * 3600e3) return cikMap.map;
-  const res = await fetch("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": secUA() }, cache: "no-store" });
+  const res = await fetch("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": secUA() }, cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`SEC tickers ${res.status}`);
   const j = (await res.json()) as Record<string, { cik_str: number; ticker: string }>;
   const map = new Map<number, string>();
@@ -89,7 +89,7 @@ async function getCikMap() {
 }
 
 async function ingestEdgar() {
-  const res = await fetch("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom", { headers: { "User-Agent": secUA() }, cache: "no-store" });
+  const res = await fetch("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom", { headers: { "User-Agent": secUA() }, cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`EDGAR feed ${res.status} ${(await res.text()).slice(0, 160).replace(/\s+/g, " ")}`);
   const xml = await res.text();
   const map = await getCikMap();
