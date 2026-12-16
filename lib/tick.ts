@@ -2,7 +2,7 @@ import * as A from "./alpaca";
 import { claim, ensureSchema, log, q } from "./db";
 import { getConfig } from "./config";
 import { maybeScan } from "./scan";
-import { Ctx, decide, monitor, snapshotEquity, PILOT_END, PILOT_START } from "./engine";
+import { Ctx, decide, monitor, snapshotEquity, PILOT_END, PILOT_START, CASE_WRAP_DATE } from "./engine";
 import { processInbox } from "./email";
 import { sendDailyReport } from "./report";
 import { etParts, hm } from "./time";
@@ -53,8 +53,8 @@ export async function runTick(force: string[] = []) {
         catch (e: any) { await q("DELETE FROM job_runs WHERE key=$1", [`report:${et.date}`]); await log("error", `report: ${e.message}`); out.report = `error: ${e.message}`; }
       }
     }
-    // closing wrap-up the evening the pilot ends
-    if (et.date === PILOT_END && et.minutes >= hm(16, 30) && (await claim(`wrap:${et.date}`, null, "final report"))) {
+    // closing report on the case's last day (18 Dec) and on the evening of an explicit PILOT_END; the system itself keeps running
+    if ((et.date === CASE_WRAP_DATE || et.date === PILOT_END) && et.minutes >= hm(16, 30) && (await claim(`wrap:${et.date}`, null, "final report"))) {
       try { out.final = await sendDailyReport(ctx, et.date); } catch (e: any) { await q("DELETE FROM job_runs WHERE key=$1", [`wrap:${et.date}`]); await log("error", `final report: ${e.message}`); }
     }
   } catch (e: any) {

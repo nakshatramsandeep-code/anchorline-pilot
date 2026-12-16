@@ -27,7 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           end=$(( $(date +%s) + 20400 ))
-          stop=$(date -u -d "2026-12-19 00:00:00" +%s)
+          stop=$(date -u -d "2035-01-01 00:00:00" +%s)
           while [ "$(date +%s)" -lt "$end" ] && [ "$(date +%s)" -lt "$stop" ]; do
             code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 200 \
               -H "Authorization: Bearer ${CRON_SECRET}" -H "X-Trigger: github-loop" "${SITE_URL}/api/tick" || echo "err")

@@ -13,7 +13,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const PILOT_START = process.env.PILOT_START || "2026-12-14";
-export const PILOT_END = process.env.PILOT_END || "2026-12-18";
+// Open-ended: the system keeps running until PILOT_END is set to a date (then it stops entering, flattens that day and ends).
+// The 3-trading-day holding limit applies either way.
+export const PILOT_END = process.env.PILOT_END || "2099-12-31";
+export const CASE_WRAP_DATE = "2026-12-18"; // the case's last day: a closing report is sent this evening, nothing is closed because of it
 
 export type Ctx = {
   cfg: Config;
@@ -283,7 +286,7 @@ export async function decide(ctx: Ctx) {
   if (!ctx.clock.is_open) { res.note = "market closed"; return res; }
   if (ctx.etDate < PILOT_START || ctx.etDate > PILOT_END) { res.note = "outside pilot window"; return res; }
   if (ctx.etMin < hm(9, 35)) { res.note = "waiting for the opening volatility to settle (09:35 ET)"; return res; }
-  const cutoff = ctx.etDate === PILOT_END ? hm(14, 30) : hm(15, 30);
+  const cutoff = ctx.etDate === PILOT_END ? hm(14, 30) : hm(15, 30); // only an explicit PILOT_END stops entries early on its last day
   if (ctx.etMin >= cutoff) { res.note = "too close to the close for new entries"; return res; }
   if (ctx.account.trading_blocked) { res.note = "account trading blocked"; return res; }
 

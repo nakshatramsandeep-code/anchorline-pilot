@@ -29,7 +29,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </div>
             <main className="wrap">
               {children}
-              <div className="foot">Paper account only · pilot 14–18 Dec 2026 · practice money, not investment advice</div>
+              <div className="foot">Paper account only · running since 14 Dec 2026 · practice money, not investment advice</div>
             </main>
           </div>
         </div>

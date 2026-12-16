@@ -194,7 +194,7 @@ export function buildMemo(p: {
     `SIZING: ${p.qty} shares, $${p.value.toFixed(0)} (${((p.value / p.equity) * 100).toFixed(1)}% of the portfolio). Base ${p.cfg.target_position_pct}% scaled by conviction x${p.convictionScale.toFixed(2)}, volatility x${p.volScale.toFixed(2)}${p.learnedMult !== 1 ? `, learned from our own trades x${p.learnedMult.toFixed(2)}` : ""}, and capped so a stop-out costs at most ${p.cfg.risk_per_trade_pct}% of the portfolio.`,
     p.selectionNotes?.length ? `SELECTION CHECKS: ${p.selectionNotes.join("; ")}.` : "",
     p.learnedNotes.length ? `WHAT WE HAVE LEARNED: ${p.learnedNotes.slice(0, 4).join("; ")}.` : "WHAT WE HAVE LEARNED: no closed history for these conditions yet, so the sizing is neutral.",
-    `EXIT PLAN: ${p.bracket ? "stop and target are placed at the broker" : "stop and target are watched by the system"}; the stop moves to breakeven after +${p.cfg.trail_after_r}x the stop distance, then trails the high; sold on adverse news, if the idea shows no follow-through after a day, by day ${p.cfg.force_close_after_days + 1} at the latest, and on 18 Dec before the close.`,
+    `EXIT PLAN: ${p.bracket ? "stop and target are placed at the broker" : "stop and target are watched by the system"}; the stop moves to breakeven after +${p.cfg.trail_after_r}x the stop distance, then trails the high; sold on adverse news, if the idea shows no follow-through after a day, by day ${p.cfg.force_close_after_days + 1} at the latest.`,
     `KEY RISKS: ${risks.join("; ")}.`,
   ];
   return lines.filter(Boolean).join("\n");

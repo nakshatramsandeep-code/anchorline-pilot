@@ -114,7 +114,7 @@ export async function buildReport(ctx: Ctx, reportDate: string): Promise<{ subje
     }).join("");
     const th = `padding:0 6px 6px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:${C.mute};font-weight:700`;
     cards.push(card("Open positions", `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="${th}">Stock</td><td style="${th}" align="right">Qty</td><td style="${th}" align="right">In</td><td style="${th}" align="right">Now</td><td style="${th}" align="right">Return</td><td style="${th}" align="right">Weight</td></tr>${rows}</table>
-<div style="font-size:12px;color:${C.mute};padding-top:8px">Every position is sold within 3 trading days, and everything is closed before the close on 18 Dec.</div>`, `${open.length} open`));
+<div style="font-size:12px;color:${C.mute};padding-top:8px">Every position is sold within 3 trading days.</div>`, `${open.length} open`));
     T.push("");
   }
 
