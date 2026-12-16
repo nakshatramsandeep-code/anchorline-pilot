@@ -461,7 +461,7 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
   s._sel = { prior };
   if (prior.cls === "analyst action" && s.confidence < ANALYST_MIN_CONF) return bad(`analyst call with confidence ${s.confidence.toFixed(2)}: analyst opinions are usually priced in within minutes, so they need at least ${ANALYST_MIN_CONF}`);
   if (ta?.dollarVol20 != null && ta.dollarVol20 < LIQ_MIN_DOLLARS) return bad(`thinly traded: average daily dollar volume $${(ta.dollarVol20 / 1e6).toFixed(1)}M is below the $${(LIQ_MIN_DOLLARS / 1e6).toFixed(0)}M floor`);
-  if (backdrop && backdrop.minConfBump > 0 && s.confidence < cfg.min_confidence + backdrop.minConfBump) return bad(`market backdrop is ${backdrop.level}: only signals with confidence ${(cfg.min_confidence + backdrop.minConfBump).toFixed(2)} or more are bought today`, false);
+  if (backdrop && backdrop.minConfBump > 0 && s.confidence + 1e-9 < cfg.min_confidence + backdrop.minConfBump) return bad(`market backdrop is ${backdrop.level}: only signals with confidence ${(cfg.min_confidence + backdrop.minConfBump).toFixed(2)} or more are bought today`, false);
   if (ta) {
     if (ta.sma50 && price < ta.sma50 * (1 - cfg.trend_gate_pct / 100)) return bad(`downtrend: $${price.toFixed(2)} is more than ${cfg.trend_gate_pct}% below its 50-day average ($${ta.sma50.toFixed(2)})`);
     if (ta.atrPct > 7) return bad(`too volatile: typical daily range ${ta.atrPct.toFixed(1)}% is above the pilot's 7% limit`);
