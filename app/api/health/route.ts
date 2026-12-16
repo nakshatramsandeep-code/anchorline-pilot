@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
         const full = await (await fetch(`https://api.resend.com/emails/receiving/${m.id}`, { headers: H, cache: "no-store" })).json();
         const h = full?.headers;
         const names = Array.isArray(h) ? h.map((x: any) => x?.name ?? x?.key) : h && typeof h === "object" ? Object.keys(h) : [];
-        rows.push(`${String(m.created_at).slice(0, 19)} from=${JSON.stringify(m.from)} verdict=${senderVerified(full)} headers=${names.length} auth-results=${names.some((n: string) => /^authentication-results$/i.test(n))} dkim-sig=${names.some((n: string) => /^dkim-signature$/i.test(n))}`);
+        rows.push(`${String(m.created_at).slice(0, 19)} from=${JSON.stringify(m.from)} verdict=${senderVerified(full, String(m.from ?? "").replace(/^.*</, "").replace(/>.*$/, "").toLowerCase())} headers=${names.length} auth-results=${names.some((n: string) => /^authentication-results$/i.test(n))} dkim-sig=${names.some((n: string) => /^dkim-signature$/i.test(n))}`);
       }
       return rows;
     });

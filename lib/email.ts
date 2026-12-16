@@ -70,7 +70,7 @@ export async function processInbox(): Promise<{ seen: number; handled: number; e
         "INSERT INTO emails(direction, provider_id, ts, from_addr, to_addr, subject, body) VALUES ('in',$1,COALESCE($2::timestamptz, now()),$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id",
         [id, full.created_at ?? m.created_at ?? null, from, toAddr, subject, body.slice(0, 20000)]);
       if (!ins.length) continue;
-      await handleEmail(ins[0].id, from, subject, body, senderVerified(full));
+      await handleEmail(ins[0].id, from, subject, body, senderVerified(full, from));
       handled++;
     } catch (e: any) { await log("error", `inbound ${id}: ${e.message}`); }
   }
@@ -111,17 +111,26 @@ const CLASSIFY_SCHEMA = {
   required: ["intent", "summary"],
 };
 
-// The From line is easy to forge. When the provider passes along the receiving server's authentication
-// results (SPF / DKIM / DMARC), a message that failed them is treated as a spoof. Returns "fail", "pass" or "unknown".
-export function senderVerified(full: any): "pass" | "fail" | "unknown" {
+// The From line is easy to forge, so the receiving server's authentication results are required. A message is accepted only
+// when DMARC passed, or DKIM passed for the SAME domain as the From address. No results at all, or anything else, counts as
+// "fail": instructions are only ever acted on when the sender is proven. (Checked against real received mail: Resend
+// supplies the Authentication-Results header and a DKIM signature on every message.)
+export function senderVerified(full: any, fromAddr = ""): "pass" | "fail" | "unknown" {
   const h = full?.headers;
   let ar = "";
   if (Array.isArray(h)) ar = h.filter((x: any) => /^authentication-results$/i.test(x?.name ?? x?.key ?? "")).map((x: any) => String(x.value ?? "")).join(" ");
   else if (h && typeof h === "object") ar = Object.entries(h).filter(([k]) => /^authentication-results$/i.test(k)).map(([, v]) => String(v)).join(" ");
   ar = ar.toLowerCase();
-  if (!ar) return "unknown";
-  if (/(dmarc|dkim|spf)=(fail|softfail|permerror)/.test(ar) && !/dmarc=pass/.test(ar)) return "fail";
-  return /(dmarc|dkim)=pass/.test(ar) ? "pass" : "unknown";
+  if (!ar) return "fail";
+  if (/dmarc=pass/.test(ar)) return "pass";
+  const dom = (fromAddr.split("@")[1] || "").toLowerCase();
+  if (dom) {
+    for (const m of ar.matchAll(/dkim=pass[^;]*?header\.(?:d|i)=@?([a-z0-9.-]+)/g)) {
+      const d = m[1].replace(/^.*@/, "");
+      if (d === dom || dom.endsWith("." + d) || d.endsWith("." + dom)) return "pass";
+    }
+  }
+  return "fail";
 }
 
 async function handleEmail(emailId: number, from: string, subject: string, body: string, verified: "pass" | "fail" | "unknown" = "unknown") {
