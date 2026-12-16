@@ -117,6 +117,7 @@ export async function GET(req: NextRequest) {
       const H = { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" };
       const endpoint = `${req.nextUrl.origin}/api/webhooks/resend`;
       const list = await (await fetch("https://api.resend.com/webhooks", { headers: H, cache: "no-store" })).json();
+      if (req.nextUrl.searchParams.get("list") === "1") return (list.data?.data ?? list.data ?? []).map((w: any) => ({ id: w.id, endpoint: w.endpoint, events: w.events, status: w.status, created_at: w.created_at }));
       const have = (list.data?.data ?? list.data ?? []).filter((w: any) => w.endpoint === endpoint);
       if (have.length && req.nextUrl.searchParams.get("replace") !== "1") return { existing: have.map((w: any) => ({ id: w.id, events: w.events, status: w.status })) };
       for (const w of have) await fetch(`https://api.resend.com/webhooks/${w.id}`, { method: "DELETE", headers: H });
