@@ -173,7 +173,7 @@ export function buildMemo(p: {
   ticker: string; sector: string; headline: string; rationale: string; eventClass: string; source: string; trustPct: number; newsAgeMin: number;
   confidence: number; materiality: number; ta: TA | null; price: number; dayMovePct: number | null; qty: number; value: number; equity: number;
   stopPct: number; targetPct: number; stopPrice: number; targetPrice: number; volScale: number; convictionScale: number; sourceTier: string;
-  learnedMult: number; learnedNotes: string[]; sectorExposurePct: number; riskUsd: number; bracket: boolean; cfg: Config;
+  learnedMult: number; learnedNotes: string[]; sectorExposurePct: number; riskUsd: number; bracket: boolean; cfg: Config; selectionNotes?: string[];
 }): string {
   const rr = p.targetPct / p.stopPct;
   const age = p.newsAgeMin < 90 ? `${Math.round(p.newsAgeMin)} minutes` : `${(p.newsAgeMin / 60).toFixed(1)} hours`;
@@ -192,9 +192,10 @@ export function buildMemo(p: {
     p.ta ? `TECHNICALS: typical daily range ${p.ta.atrPct.toFixed(1)}%${p.ta.rsi != null ? `, RSI ${p.ta.rsi.toFixed(0)}` : ""}${p.ta.sma50 ? `, ${((p.price / p.ta.sma50 - 1) * 100).toFixed(1)}% vs 50-day average` : ""}${p.dayMovePct != null ? `, ${p.dayMovePct >= 0 ? "+" : ""}${p.dayMovePct.toFixed(1)}% today` : ""}.` : "TECHNICALS: not enough price history, default levels used.",
     `RISK / REWARD: buy about $${p.price.toFixed(2)}, stop $${p.stopPrice.toFixed(2)} (-${p.stopPct}%), target $${p.targetPrice.toFixed(2)} (+${p.targetPct}%), reward-to-risk ${rr.toFixed(1)} to 1. Loss if stopped out about $${p.riskUsd.toFixed(0)} (${((p.riskUsd / p.equity) * 100).toFixed(2)}% of the portfolio).`,
     `SIZING: ${p.qty} shares, $${p.value.toFixed(0)} (${((p.value / p.equity) * 100).toFixed(1)}% of the portfolio). Base ${p.cfg.target_position_pct}% scaled by conviction x${p.convictionScale.toFixed(2)}, volatility x${p.volScale.toFixed(2)}${p.learnedMult !== 1 ? `, learned from our own trades x${p.learnedMult.toFixed(2)}` : ""}, and capped so a stop-out costs at most ${p.cfg.risk_per_trade_pct}% of the portfolio.`,
+    p.selectionNotes?.length ? `SELECTION CHECKS: ${p.selectionNotes.join("; ")}.` : "",
     p.learnedNotes.length ? `WHAT WE HAVE LEARNED: ${p.learnedNotes.slice(0, 4).join("; ")}.` : "WHAT WE HAVE LEARNED: no closed history for these conditions yet, so the sizing is neutral.",
     `EXIT PLAN: ${p.bracket ? "stop and target are placed at the broker" : "stop and target are watched by the system"}; the stop moves to breakeven after +${p.cfg.trail_after_r}x the stop distance, then trails the high; sold on adverse news, if the idea shows no follow-through after a day, by day ${p.cfg.force_close_after_days + 1} at the latest, and on 18 Dec before the close.`,
     `KEY RISKS: ${risks.join("; ")}.`,
   ];
-  return lines.join("\n");
+  return lines.filter(Boolean).join("\n");
 }

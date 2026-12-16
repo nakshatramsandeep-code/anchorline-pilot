@@ -135,6 +135,30 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("classify_test")) {
     await step("classify_test", async () => { const { dryRunEmail } = await import("@/lib/email"); const t = String(req.nextUrl.searchParams.get("classify_test")); return await dryRunEmail(req.nextUrl.searchParams.get("subject") || "Update", t); });
   }
+  // ?select=SYM[&pub=ISO] shows the selection checks for a stock: event weight, liquidity, market backdrop and the move since a news time.
+  if (req.nextUrl.searchParams.get("select")) {
+    await step("select", async () => {
+      const sym = String(req.nextUrl.searchParams.get("select")).toUpperCase().replace(/[^A-Z.]/g, "").slice(0, 6);
+      const { getTA } = await import("@/lib/ta");
+      const sel = await import("@/lib/select");
+      const { etParts } = await import("@/lib/time");
+      const { sectorOf } = await import("@/lib/universe");
+      const et = etParts();
+      const [ta, snaps, bd] = await Promise.all([getTA(sym, et.date), A.getSnapshots([sym]), sel.getBackdrop(et.date, et.minutes)]);
+      const sn = snaps[sym];
+      const pub = req.nextUrl.searchParams.get("pub");
+      const head = req.nextUrl.searchParams.get("headline") || "";
+      const px = sn?.latestTrade?.p;
+      const rx = pub && px ? await sel.reactionSinceNews(sym, pub, px, sn?.prevDailyBar?.c) : null;
+      const prior = sel.eventPrior(req.nextUrl.searchParams.get("event"), head);
+      return {
+        sym, sector: sectorOf(sym), price: px, atrPct: ta?.atrPct, dollarVol20_M: ta?.dollarVol20 != null ? +(ta.dollarVol20 / 1e6).toFixed(2) : null,
+        avgVol20: ta?.avgVol20, volToday: sn?.dailyBar?.v, rvol: sel.rvolOf(sn?.dailyBar?.v, ta?.avgVol20, et.minutes),
+        liquidityFloor_M: sel.LIQ_MIN_DOLLARS / 1e6, prior, pricedInCue: sel.pricedInCue(head), reaction: rx, reactionLimit: sel.reactionLimit(ta?.atrPct, sel.pricedInCue(head)),
+        backdrop: { level: bd.level, text: bd.text, sector: sel.sectorMult(bd, sectorOf(sym)) },
+      };
+    });
+  }
   if (req.nextUrl.searchParams.get("email") === "1") {
     await step("send_test_email", async () => { const id = await sendEmail({ subject: "Anchorline pilot: system check", text: "This is a test message from the Anchorline pilot system. Nothing to do.", html: "<p>This is a test message from the Anchorline pilot system. Nothing to do.</p>" }); return `sent to ${reportTo()} id=${id}`; });
   }

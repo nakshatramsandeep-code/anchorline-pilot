@@ -1,7 +1,7 @@
 // Technical read of a stock from daily bars (Alpaca IEX feed): volatility (ATR), trend (moving averages), momentum (RSI).
 import { getBars, Bar } from "./bars";
 
-export type TA = { price: number; atr: number; atrPct: number; sma20: number | null; sma50: number | null; rsi: number | null; bars: number };
+export type TA = { price: number; atr: number; atrPct: number; sma20: number | null; sma50: number | null; rsi: number | null; bars: number; avgVol20: number | null; dollarVol20: number | null };
 
 const avg = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
 
@@ -28,6 +28,9 @@ export function computeTA(all: Bar[], todayET: string): TA | null {
     sma20: closes.length >= 20 ? avg(closes.slice(-20)) : null,
     sma50: closes.length >= 50 ? avg(closes.slice(-50)) : null,
     rsi, bars: bars.length,
+    // average IEX volume and dollar volume over the last 20 completed sessions
+    avgVol20: bars.length >= 10 ? avg(bars.slice(-20).map((b) => b.v)) : null,
+    dollarVol20: bars.length >= 10 ? avg(bars.slice(-20).map((b) => b.v * b.c)) : null,
   };
 }
 

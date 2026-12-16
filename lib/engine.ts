@@ -6,6 +6,7 @@ import { sectorOf, inUniverse } from "./universe";
 import { etParts, hm } from "./time";
 import { getTA, levels, TA } from "./ta";
 import { tierOf, corroborated, backupLinks, dataProblem } from "./reliability";
+import { eventPrior, pricedInCue, reactionSinceNews, reactionLimit, getBackdrop, sectorMult, rvolOf, rvolMult, rvolLabel, LIQ_MIN_DOLLARS, ANALYST_MIN_CONF, Backdrop } from "./select";
 import { featuresOf, loadStats, adjustFor, applyEvidence, recordShadow, buildMemo, Features } from "./learn";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -288,7 +289,7 @@ export async function decide(ctx: Ctx) {
 
   await q("UPDATE signals SET status='expired', status_reason='news older than 18h' WHERE status='new' AND news_id IN (SELECT id FROM news_items WHERE published_at < now() - interval '18 hours')");
   const cands = await q<any>(
-    `SELECT s.*, n.url, n.headline, n.source_key, n.published_at FROM signals s JOIN news_items n ON n.id = s.news_id
+    `SELECT s.*, n.url, n.headline, n.summary, n.source_key, n.published_at FROM signals s JOIN news_items n ON n.id = s.news_id
      WHERE s.status='new' AND s.direction='bullish' ORDER BY s.confidence DESC, s.materiality DESC LIMIT 25`,
   );
   if (!cands.length) { res.note = "no pending bullish signals"; return res; }
@@ -307,9 +308,14 @@ export async function decide(ctx: Ctx) {
   let gross = ctx.positions.reduce((s, p) => s + Math.abs(Number(p.market_value)), 0);
   const heldSymbols = new Set([...ctx.positions.map((p) => p.symbol), ...openTrades.map((t) => t.ticker)]);
 
-  // rank by confidence x materiality x source trust
+  const backdrop: Backdrop | null = await getBackdrop(ctx.etDate, ctx.etMin).catch(() => null);
+  // rank by confidence x materiality x source trust x how much this kind of event usually moves a stock
   const ranked: any[] = [];
-  for (const s of cands) { const src = await getSource(s.source_key); ranked.push({ ...s, trust: src.trust, srcN: src.n, score: s.confidence * (s.materiality / 10) * (0.5 + src.trust) }); }
+  for (const s of cands) {
+    const src = await getSource(s.source_key);
+    const prior = eventPrior(s.event_type, s.headline);
+    ranked.push({ ...s, trust: src.trust, srcN: src.n, prior, score: s.confidence * (s.materiality / 10) * (0.5 + src.trust) * prior.w });
+  }
   ranked.sort((a, b) => b.score - a.score);
   const snaps = await A.getSnapshots([...new Set(ranked.slice(0, 15).map((s) => s.ticker))]);
 
@@ -322,7 +328,7 @@ export async function decide(ctx: Ctx) {
       ? featuresOf({ eventType: s.event_type ?? "", headline: s.headline, sector: sectorOf(s.ticker), ta, price: px0, dayMovePct: prevClose ? (px0 / prevClose - 1) * 100 : null,
           newsAgeMin: (Date.now() - new Date(s.published_at).getTime()) / 60e3, confidence: s.confidence, etMin: ctx.etMin })
       : {};
-    const verdict = await gate(s, cfg, snaps[s.ticker], heldSymbols, ta);
+    const verdict = await gate(s, cfg, snaps[s.ticker], heldSymbols, ta, backdrop, ctx.etMin);
     if (!verdict.ok) {
       if (verdict.permanent) {
         await recordShadow({ signalId: s.id, ticker: s.ticker, reason: verdict.reason, price0: px0, features }).catch(() => {});
@@ -349,7 +355,22 @@ export async function decide(ctx: Ctx) {
     // Volatility: stop and target come from the stock's own daily range; calmer stocks get tighter levels, wilder stocks a smaller position.
     const L = levels(ta?.atrPct ?? null, cfg);
     const volScale = ta ? Math.min(1, Math.max(0.4, 2 / ta.atrPct)) : 1;
-    let value = (cfg.target_position_pct / 100) * ctx.equity * scale * volScale * adj.mult;   // adj.mult: bounded +/-25% from what our own trades taught us
+    const sector0 = sectorOf(s.ticker);
+    const rvol = rvolOf(snap.dailyBar?.v, ta?.avgVol20, ctx.etMin);
+    const secM = sectorMult(backdrop, sector0);
+    const selMult = Math.min(1.1, Math.max(0.4, (s.prior?.size ?? 1) * (backdrop?.sizeMult ?? 1) * secM.mult * rvolMult(rvol)));
+    if (backdrop) features.market = backdrop.level;
+    features.volume = rvolLabel(rvol);
+    const selNotes = [
+      `event type "${s.prior?.cls ?? "other"}" weight x${(s.prior?.w ?? 1).toFixed(2)}`,
+      s._sel?.reaction ? `price ${s._sel.reaction.pct >= 0 ? "+" : ""}${s._sel.reaction.pct.toFixed(1)}% since ${s._sel.reaction.basis}, so not yet priced in` : "move since the news could not be measured",
+      ta?.dollarVol20 != null ? `liquidity ok ($${(ta.dollarVol20 / 1e6).toFixed(1)}M average daily dollar volume)` : "",
+      rvol != null ? `volume today ${rvol.toFixed(1)}x normal` : "",
+      backdrop ? backdrop.text : "",
+      secM.note,
+      selMult !== 1 ? `selection sizing x${selMult.toFixed(2)}` : "",
+    ].filter(Boolean);
+    let value = (cfg.target_position_pct / 100) * ctx.equity * scale * volScale * adj.mult * selMult;   // adj.mult: bounded +/-25% from what our own trades taught us
     value = Math.min(value, (cfg.risk_per_trade_pct / 100) * ctx.equity / (L.stopPct / 100));   // a stop-out costs at most risk_per_trade_pct of the portfolio
     value = Math.min(value, (cfg.max_position_pct / 100) * ctx.equity * 0.95);
     const maxByCash = cash - (cfg.cash_buffer_pct / 100) * ctx.equity;
@@ -393,7 +414,7 @@ export async function decide(ctx: Ctx) {
           sourceTier: tierOf(s.source_key, s.url).label, trustPct: s.trust * 100, newsAgeMin: (Date.now() - new Date(s.published_at).getTime()) / 60e3,
           confidence: s.confidence, materiality: s.materiality, ta, price: px, dayMovePct: prevClose ? (px / prevClose - 1) * 100 : null, qty, value: notional, equity: ctx.equity,
           stopPct: L.stopPct, targetPct: L.targetPct, stopPrice, targetPrice, volScale, convictionScale: scale, learnedMult: adj.mult, learnedNotes: adj.notes,
-          sectorExposurePct: ((secNow + notional) / ctx.equity) * 100, riskUsd: newRisk, bracket, cfg,
+          sectorExposurePct: ((secNow + notional) / ctx.equity) * 100, riskUsd: newRisk, bracket, cfg, selectionNotes: selNotes,
         });
       } catch (e: any) { await log("warn", `memo ${s.ticker}: ${e.message}`); }
       await q("UPDATE trades SET entry_order_id=$2, bracket=$3, memo=$4, trade_no = (SELECT coalesce(max(trade_no), 0) + 1 FROM trades) WHERE id=$1", [tradeId, order.id, bracket, memo]);
@@ -413,7 +434,7 @@ export async function decide(ctx: Ctx) {
   return res;
 }
 
-async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set<string>, ta: TA | null = null): Promise<Gate> {
+async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set<string>, ta: TA | null = null, backdrop: Backdrop | null = null, etMin = 0): Promise<Gate> {
   const bad = (reason: string, permanent = true): Gate => ({ ok: false, reason, permanent });
   if (!inUniverse(s.ticker)) return bad("ticker not in the approved liquid-stock universe");
   if (cfg.banned_tickers.includes(s.ticker)) return bad(`${s.ticker} is banned by instruction`);
@@ -433,6 +454,11 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
   if (price < 5) return bad(`price $${price} below $5 minimum`);
   const bid = snap.latestQuote?.bp, ask = snap.latestQuote?.ap;
   if (bid && ask && ask > 0 && (ask - bid) / ask > 0.01) return bad(`bid/ask spread too wide (${(((ask - bid) / ask) * 100).toFixed(2)}%)`, false);
+  const prior = s.prior ?? eventPrior(s.event_type, s.headline);
+  s._sel = { prior };
+  if (prior.cls === "analyst action" && s.confidence < ANALYST_MIN_CONF) return bad(`analyst call with confidence ${s.confidence.toFixed(2)}: analyst opinions are usually priced in within minutes, so they need at least ${ANALYST_MIN_CONF}`);
+  if (ta?.dollarVol20 != null && ta.dollarVol20 < LIQ_MIN_DOLLARS) return bad(`thinly traded: average daily dollar volume $${(ta.dollarVol20 / 1e6).toFixed(1)}M is below the $${(LIQ_MIN_DOLLARS / 1e6).toFixed(0)}M floor`);
+  if (backdrop && backdrop.minConfBump > 0 && s.confidence < cfg.min_confidence + backdrop.minConfBump) return bad(`market backdrop is ${backdrop.level}: only signals with confidence ${(cfg.min_confidence + backdrop.minConfBump).toFixed(2)} or more are bought today`, false);
   if (ta) {
     if (ta.sma50 && price < ta.sma50 * (1 - cfg.trend_gate_pct / 100)) return bad(`downtrend: $${price.toFixed(2)} is more than ${cfg.trend_gate_pct}% below its 50-day average ($${ta.sma50.toFixed(2)})`);
     if (ta.atrPct > 7) return bad(`too volatile: typical daily range ${ta.atrPct.toFixed(1)}% is above the pilot's 7% limit`);
@@ -444,6 +470,16 @@ async function gate(s: any, cfg: Config, snap: A.Snapshot | undefined, held: Set
     const move = (price / prev - 1) * 100;
     if (move > cfg.max_prior_move_pct) return bad(`already up ${move.toFixed(1)}% today, news likely priced in`);
     if (move < -6) return bad(`down ${move.toFixed(1)}% today, price action contradicts the signal`);
+  }
+  {
+    // Has the market already reacted to this news? Compare today's price with the price when the news came out.
+    const cue = pricedInCue(`${s.headline ?? ""} ${String(s.summary ?? "").slice(0, 300)}`);
+    const rx = await reactionSinceNews(s.ticker, s.published_at, price, prev).catch(() => null);
+    const lim = reactionLimit(ta?.atrPct, cue);
+    s._sel.reaction = rx;
+    if (rx && rx.pct > lim) return bad(`already priced in: up ${rx.pct.toFixed(1)}% since ${rx.basis}, above the ${lim.toFixed(1)}% allowed for this stock${cue ? " (and the headline itself reports the share-price jump)" : ""}`);
+    if (rx && rx.pct < -Math.max(lim, 2)) return bad(`price is down ${Math.abs(rx.pct).toFixed(1)}% since ${rx.basis}: the market disagrees with the news`);
+    if (!rx && cue) return bad("the headline reports the share-price reaction and the move since the news could not be measured, so it may be priced in", false);
   }
   if (tier.tier === 3) {
     const c = await corroborated(s);

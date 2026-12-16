@@ -4,12 +4,17 @@ import { fmtIST, money } from "@/lib/time";
 import { EquityChart, Metric, Money, Pane, Pct, Pill, Ticker, Title } from "@/components/ui";
 
 import { PagedTable, PagedList } from "@/components/Paged";
+import { getBackdrop } from "@/lib/select";
+import { etParts } from "@/lib/time";
 export const dynamic = "force-dynamic";
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "source"; } };
 
 export default async function Karthik() {
   const [o, c, src, scans, dec, mails, hist, lr, rel] = await Promise.all([overview(), costs(), sourcesTable(), scansLog(), decisionsLog(), emailsLog(), configHistory(), learning(), reliabilityTable()]);
+  const et = etParts();
+  const bd = await getBackdrop(et.date, et.minutes).catch(() => null);
+  const sectorRows = bd ? Object.entries(bd.sectors).map(([name, v]) => ({ name, ...v })) : [];
   const latestDay = c.daily[0];
   const winRate = o.closed.length ? (o.wins / o.closed.length) * 100 : null;
   return (
@@ -29,6 +34,22 @@ export default async function Karthik() {
       </div>
 
       <section className="pane"><EquityChart series={o.hseries} holdings title="Portfolio value" /></section>
+
+      <Pane title="Market backdrop and selection checks" right={bd ? bd.level : "n/a"}>
+        <div className="muted" style={{ padding: "0 0 10px" }}>
+          {bd ? bd.text : "The market backdrop could not be read right now."}
+        </div>
+        <PagedTable head={<tr><th>Sector</th><th>Fund</th><th className="num">Today</th><th className="num">5 days</th></tr>}>
+          {sectorRows.length === 0 && <tr><td colSpan={4} className="muted">No sector data right now.</td></tr>}
+          {sectorRows.map((r) => (
+            <tr key={r.name}><td>{r.name}</td><td className="mono">{r.etf}</td>
+              <td className="num">{r.today == null ? "-" : <Pct n={r.today} />}</td><td className="num">{r.d5 == null ? "-" : <Pct n={r.d5} />}</td></tr>
+          ))}
+        </PagedTable>
+        <div className="muted" style={{ padding: "10px 0 0" }}>
+          Every candidate must also pass: an event-type weight (mergers, approvals and guidance rank above analyst calls, which need 0.7 confidence), a check that the price has not already jumped since the news, and a liquidity floor. A weak market or a falling sector shrinks new positions.
+        </div>
+      </Pane>
 
       <Pane title="Open positions" right={`${o.open.length}`}>
           <PagedTable head={<tr><th>Stock</th><th className="num">Qty</th><th className="num">Avg</th><th className="num">Live</th><th className="num">Invested</th><th className="num">Value</th><th className="num">Returns</th></tr>}>
