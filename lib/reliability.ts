@@ -1,6 +1,7 @@
 // Reliable sources only: which publishers we accept as a reason to trade, how we check a weaker source against a stronger one,
 // and sanity checks on the market data a trade is priced from.
 import { q } from "./db";
+import { eventClass } from "./learn";
 import type { Snapshot } from "./alpaca";
 import type { TA } from "./ta";
 
@@ -75,7 +76,24 @@ export async function corroborated(s: { news_id: string; ticker: string; headlin
 
 // Links of more reliable outlets that reported the same event. Used when the original link will not open for a script:
 // the trade then cites the outlet that does open, so a reviewer following the link always lands on a real article.
-export async function backupLinks(s: { news_id: string; ticker: string; headline: string; published_at: string | Date }): Promise<{ url: string; source_key: string; host: string }[]> {
+// An SEC 8-K can only stand in for a company-originated event, and only if the filing's own item numbers fit that event.
+// It can never stand in for an analyst call, a price target, a product story or anything the company did not itself disclose.
+const FILING_ITEMS: Record<string, string[]> = {
+  earnings: ["2.02"],
+  guidance: ["2.02", "7.01", "8.01"],
+  "M&A": ["1.01", "2.01", "7.01", "8.01"],
+  "buyback / dividend": ["7.01", "8.01"],
+  leadership: ["5.02"],
+  "contract / partnership": ["1.01", "7.01", "8.01"],
+  "regulatory / clinical": ["7.01", "8.01"],
+};
+export function filingFits(cls: string, filingHeadline: string): boolean {
+  const items = FILING_ITEMS[cls];
+  if (!items) return false;
+  return items.some((i) => new RegExp(`(^|[^0-9.])${i.replace(".", "\\.")}:`).test(filingHeadline));
+}
+export async function backupLinks(s: { news_id: string; ticker: string; headline: string; published_at: string | Date; event_type?: string | null }): Promise<{ url: string; source_key: string; host: string }[]> {
+  const cls = eventClass(`${s.event_type ?? ""} ${s.headline}`);
   const at = new Date(s.published_at).toISOString();
   const rows = await q<any>(
     `SELECT headline, source_key, url FROM news_items
@@ -86,7 +104,8 @@ export async function backupLinks(s: { news_id: string; ticker: string; headline
   for (const r of rows) {
     const t = tierOf(r.source_key, r.url);
     if (t.tier === 0 || t.tier === 3) continue;
-    if (sameEvent(s.headline, r.headline) || r.source_key === "sec:8-K") out.push({ url: r.url, source_key: r.source_key, host: t.host || r.source_key });
+    const ok = r.source_key === "sec:8-K" ? filingFits(cls, String(r.headline)) : sameEvent(s.headline, r.headline);
+    if (ok) out.push({ url: r.url, source_key: r.source_key, host: t.host || r.source_key });
     if (out.length >= 3) break;
   }
   return out;
